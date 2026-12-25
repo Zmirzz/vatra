@@ -22,6 +22,7 @@ import {updateFiles,useFiles} from "./files/store";
 import {fileCopy} from "./files/copy";
 import "./files/files.css";
 import {flushConversationState,hasUnsavedConversationState} from "./files/persistence";
+import { useLimitsKeeper } from "./hub/limits";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { showConversations } from "./workspace/openConversation";
 import { StartupUpdatePrompt } from "./components/StartupUpdatePrompt";
@@ -38,6 +39,7 @@ function ExpandButton({ waiting, onClick }: { waiting: number; onClick: () => vo
 export function App() {
   const workspace=useWorkspace();
   const client = useClient();
+  useLimitsKeeper();
   const importedSession = useAppStore((state) => state.importedSession);
   const openingImportedId = useAppStore((state) => state.openingImportedId);
   const session = useAppStore((state) => state.sessions.find((candidate) => candidate.id === state.activeSessionId));

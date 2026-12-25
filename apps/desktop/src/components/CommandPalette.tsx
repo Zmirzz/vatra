@@ -13,7 +13,7 @@ type Item = {id: string; group: string; label: string; hint?: string; icon: Luci
 const SETTINGS: [string, string, string][] = [
   ["general", "Appearance", "Aspect"], ["agents", "AI assistants", "Asistenți AI"], ["models", "Models on this computer", "Modele pe acest calculator"], ["accounts", "Accounts", "Conturi"], ["status", "Status", "Stare"],
   ["market", "Recommended tools", "Unelte recomandate"], ["mcp-market", "All tools", "Toate uneltele"], ["mcp-installed", "Installed tools", "Unelte instalate"],
-  ["skills", "Skills", "Abilități"], ["memory", "Memory", "Memorie"], ["limits", "Limits", "Limite"], ["acp-market", "Find more assistants", "Găsește alți asistenți"], ["import", "Import", "Import"],
+  ["skills", "Skills", "Abilități"], ["memory", "Memory", "Memorie"], ["limits", "Usage", "Consum"], ["acp-market", "Find more assistants", "Găsește alți asistenți"], ["import", "Import", "Import"],
 ];
 
 const AREAS: [WorkspaceArea, string, string, LucideIcon][] = [

@@ -4,17 +4,13 @@ import { agentLabel } from "../conversation/labels";
 import { copy } from "../copy";
 import { useShell } from "../hub/shellCopy";
 import { useClient } from "../rpc/context";
-import type { DetectedAgents, LlamaStatus, ModelDownloadNotice, SaveResult, Suggestion } from "../rpc/types";
+import type { DetectedAgents, SaveResult } from "../rpc/types";
 import { openSession, refreshSessions, useAppStore } from "../state/store";
 import { showConversations } from "../workspace/openConversation";
 import { AccountChoices, KeyServiceForm } from "./AddModelDialog";
-import { DependencyDialog } from "./DependencyDialog";
 import { ImportPage } from "./ImportPage";
+import { LocalAi } from "./LocalAi";
 import { StitchBand } from "./StitchBand";
-
-const GIB = 1024 ** 3;
-const fill = (text: string, values: Record<string, string | number>) =>
-  Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, String(value)), text);
 
 type Step = "model" | "import" | "ready";
 type Way = "account" | "local" | "key";
@@ -26,54 +22,6 @@ function Stitches({ steps, current }: { steps: Step[]; current: number }) {
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0.6 9.4 5 5 9.4 0.6 5Z" /></svg>
     </li>)}
   </ol>;
-}
-
-function LocalModel({ onReady }: { onReady: () => void }) {
-  const t = useShell();
-  const client = useClient();
-  const [llama, setLlama] = useState<LlamaStatus | null>(null);
-  const [suggestion, setSuggestion] = useState<Suggestion | null | undefined>(undefined);
-  const [installing, setInstalling] = useState(false);
-  const [download, setDownload] = useState<ModelDownloadNotice | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    client.call<LlamaStatus>("llama.status", {}).then((status) => { if (live) setLlama(status); }).catch(() => undefined);
-    client.call<Suggestion[]>("models.suggest", { task: "everyday" }).then((list) => { if (live) setSuggestion(list?.[0] ?? null); }).catch(() => { if (live) setSuggestion(null); });
-    const off = client.on((notice) => { if (notice.method === "model_download") setDownload(notice.params.state === "progress" ? notice.params : null); });
-    return () => { live = false; off(); };
-  }, [client]);
-  const start = async () => {
-    if (!suggestion) return;
-    setBusy(true); setError(null);
-    try {
-      await client.call("models.download", { repo: suggestion.repo, variant: suggestion.variant, mmproj: false });
-      useAppStore.setState({ agents: await client.call<string[]>("agents.list", {}) });
-      onReady();
-    } catch (caught) { setError((caught as Error).message); }
-    finally { setBusy(false); }
-  };
-  const share = download?.progress ? download.progress.bytes / Math.max(1, download.progress.total) : null;
-  return <div className="setup-panel">
-    {llama && !llama.installed ? <>
-      <p>{t.setup.prepare}</p>
-      <button type="button" className="primary" onClick={() => setInstalling(true)}>{copy.modelSetup.installLlama}</button>
-    </> : suggestion === undefined ? <p role="status">{copy.workspace.loading}</p> : suggestion === null ? <p className="help">{copy.onboarding.noSuggestion}</p> : <>
-      <b>{suggestion.family}</b>
-      <p className="help">{copy.models.fit[suggestion.estimate.fit]}</p>
-      {busy || download ? <div role="status" className="setup-download">
-        <span>{fill(copy.onboarding.downloading, { name: suggestion.family })} {share !== null ? `${Math.round(share * 100)}%` : ""}</span>
-        <progress max={1} value={share ?? undefined} />
-        <button type="button" className="quiet" onClick={() => void client.call("models.download_cancel", {}).catch(() => undefined)}>{copy.models.cancelDownload}</button>
-      </div> : <button type="button" className="primary" onClick={() => void start()}>{copy.models.download} ({(suggestion.size / GIB).toFixed(1)} GB)</button>}
-    </>}
-    {error ? <p role="alert">{error}</p> : null}
-    {installing ? <DependencyDialog id="ggml.llamacpp" onClose={(done) => {
-      setInstalling(false);
-      if (done) client.call<LlamaStatus>("llama.status", {}).then(setLlama).catch(() => undefined);
-    }} /> : null}
-  </div>;
 }
 
 export function Onboarding({ sources, onDone }: { sources: boolean; onDone: () => void }) {
@@ -98,7 +46,7 @@ export function Onboarding({ sources, onDone }: { sources: boolean; onDone: () =
     client.call<DetectedAgents>("agents.detect", {}).then((found) => { if (live) setDetected(found); }).catch(() => undefined);
     return () => { live = false; };
   }, [client]);
-  const hasAccount = Boolean(detected?.claude || (detected?.node && detected.acpScripts?.length));
+  const hasAccount = Boolean(detected?.claude || detected?.codex);
   useEffect(() => {
     if (!waiting) return;
     const added = agents.find((name) => !before.current.includes(name));
@@ -162,7 +110,7 @@ export function Onboarding({ sources, onDone }: { sources: boolean; onDone: () =
                 {id === "account" && hasAccount ? <span className="setup-badge">{t.setup.recommended}</span> : null}
               </button>
               {way === id ? <div className="setup-way-body">
-                {id === "account" ? <AccountChoices onSaved={saved} /> : id === "key" ? <KeyServiceForm onSaved={saved} /> : <LocalModel onReady={next} />}
+                {id === "account" ? <AccountChoices onSaved={saved} /> : id === "key" ? <KeyServiceForm onSaved={saved} /> : <LocalAi compact onReady={(added) => { if (added) setAgent(added); next(); }} />}
               </div> : null}
             </div>)}
           </div>

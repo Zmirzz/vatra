@@ -21,6 +21,7 @@ pub mod research;
 pub mod semantic;
 pub mod health;
 pub mod limits;
+pub mod usage;
 pub mod memory;
 pub mod ntfy;
 pub mod telegram;

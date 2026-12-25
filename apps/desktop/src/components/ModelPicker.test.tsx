@@ -91,6 +91,22 @@ test("the list offers adding, and adding Claude is one click", async () => {
   await waitFor(() => expect(service.calls("service.shutdown")).toEqual([{}]));
 });
 
+test("Codex that is here without its connector is connected in one press, never called missing", async () => {
+  const other: [string, string] = ["@agentclientprotocol/claude-agent-acp", "C:/npm/claude.js"];
+  service.results["agents.detect"] = { claude: null, codex: "C:/Codex/codex.exe", node: "C:/node/node.exe", acpScripts: [other] };
+  service.results["agents.install_codex_adapter"] = { claude: null, codex: "C:/Codex/codex.exe", node: "C:/node/node.exe", acpScripts: [other, ["@agentclientprotocol/codex-acp", "C:/vatra/codex-acp.js"]] };
+  service.results["agents.save"] = { restartNeeded: true, runningTurns: 0 };
+  useAppStore.setState({ agents: [] });
+  ui(<AddModelDialog onClose={() => undefined} />);
+  await userEvent.click(screen.getByRole("button", { name: /My Claude or ChatGPT account/ }));
+  expect(await screen.findByText(/Codex is on this computer/)).toBeTruthy();
+  expect(screen.queryByText(/Codex isn't installed/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(service.calls("agents.save")).toHaveLength(1));
+  expect(service.calls("agents.install_codex_adapter")).toEqual([{ consent: true }]);
+  expect(service.calls("agents.save")[0]).toMatchObject({ kind: "acp", name: "codex", script: "C:/vatra/codex-acp.js" });
+});
+
 test("a research at work is not stopped without asking", async () => {
   service.results["research.list"] = [{ id: 1, state: "reading" }];
   ui(<RestartNotice runningTurns={0} onLater={() => undefined} />);

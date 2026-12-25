@@ -47,7 +47,7 @@ export function AgentForm({ onSaved, onCancel, kinds = ["model", "claude", "acp"
     client.call<DetectedAgents>("agents.detect", {}).then((found) => {
       if (!live) return;
       setDetected(found);
-      if (!initial && found.acpScripts.length) setScript(found.acpScripts[0][1]);
+      if (!initial && found.acpScripts.length) setScript((found.acpScripts.find(([name]) => /codex/i.test(name)) ?? found.acpScripts[0])[1]);
     }).catch(() => undefined);
     return () => { live = false; };
   }, [client]);

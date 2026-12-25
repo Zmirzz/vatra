@@ -33,17 +33,6 @@ test("setup opens for a first empty agent list and every step can be skipped", a
   expect(service.calls("onboarding.done")).toEqual([{}]);
 });
 
-test("Models offers installation but waits for confirmation", async () => {
-  service.results["deps.status"] = { winget: true, packages: [{ id: "ggml.llamacpp", name: "llama.cpp", purpose: "localModels", command: "winget install --id ggml.llamacpp", installed: false }] };
-  render(<ClientProvider client={service.client}><ModelsPage /></ClientProvider>);
-  await userEvent.click(await screen.findByRole("button", { name: "Install llama.cpp" }));
-  const dialog = await screen.findByRole("dialog", { name: "Install llama.cpp?" });
-  expect(service.calls("deps.install")).toEqual([]);
-  expect(within(dialog).getByText(/license/)).toBeTruthy();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
-  expect(service.calls("deps.install")).toEqual([{ id: "ggml.llamacpp", consent: true }]);
-});
-
 test("API task runs require cost confirmation and show the last result", async () => {
   service.results["models.labels"] = [{ agent: "api", label: "notChecked", reasons: [], estimated: true, results: null }];
   service.results["parity.results"] = [{ agent: "api", model: "model-x", build: "test", startedAt: 1700000000, results: Array.from({ length: 6 }, (_, i) => ({ taskId: String(i), outcome: { passed: true, failures: [] }, metrics: {} })) }];
@@ -144,12 +133,6 @@ test("configured file agents are read-only and a saved change warns about active
   await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }));
   expect(await screen.findByText(/2 conversation is still working/)).toBeTruthy();
   expect(service.calls("service.shutdown")).toEqual([]);
-});
-
-test("the model step offers llama installation even if suggestions could not load", async () => {
-  render(<ClientProvider client={service.client}><Onboarding sources={false} onDone={() => undefined} /></ClientProvider>);
-  await userEvent.click(screen.getByRole("radio", { name: /Free, on this computer/ }));
-  expect(await screen.findByRole("button", { name: "Install llama.cpp" })).toBeTruthy();
 });
 
 test("Codex keeps the person's own login unless the ChatGPT account of Vatra is chosen", async () => {

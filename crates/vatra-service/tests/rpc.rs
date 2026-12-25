@@ -745,7 +745,8 @@ async fn complete_at_ignores_a_gitignore_above_the_project() {
 /// The fixture MCP server lives in vatra-engine, which this package does not build. The test builds it when the
 /// folder of the test binary doesn't have it yet.
 fn fixture_mcp_binary() -> std::path::PathBuf {
-    let debug = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
+    // Next to this crate's own programs: newer versions of Cargo keep the tests themselves somewhere else.
+    let debug = std::path::Path::new(env!("CARGO_BIN_EXE_fake-winget")).parent().unwrap().to_path_buf();
     let name = if cfg!(windows) { "vatra-fixture-mcp.exe" } else { "vatra-fixture-mcp" };
     let path = debug.join(name);
     if !path.exists() {

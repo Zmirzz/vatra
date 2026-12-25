@@ -334,6 +334,58 @@ pub async fn provider_models(url: &str) -> Result<Vec<Value>, String> {
         .collect())
 }
 
+/// The official connector between Codex and apps, and the version Vatra was built against. The person agrees to this
+/// exact package, so it is never replaced by a newer one on its own.
+pub const CODEX_ADAPTER: &str = "@agentclientprotocol/codex-acp";
+const CODEX_ADAPTER_VERSION: &str = "2.18.0";
+const ADAPTER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The arguments npm gets. The connector goes into Vatra's own folder, so nothing else on the computer changes, and
+/// no install script of any package runs. Its optional packages are a second copy of Codex, half a gigabyte, which is
+/// left out because the connector runs the Codex that is already here.
+pub fn adapter_args(npm_cli: &Path, folder: &Path) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = vec![npm_cli.into(), "install".into(), "--prefix".into(), folder.into()];
+    args.extend(["--ignore-scripts", "--omit=optional", "--no-audit", "--no-fund", "--no-save", "--loglevel=error"].map(Into::into));
+    args.push(format!("{CODEX_ADAPTER}@{CODEX_ADAPTER_VERSION}").into());
+    args
+}
+
+/// The Codex program on this computer, wherever its installer put it.
+pub fn find_codex() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    detect(&crate::deps::fresh_path(), home.as_deref(), None).codex
+}
+
+/// npm's own entry point next to node. Running it through node avoids the .cmd shim.
+fn npm_cli(node: &Path) -> Option<PathBuf> {
+    let file = node.parent()?.join("node_modules").join("npm").join("bin").join("npm-cli.js");
+    file.is_file().then_some(file)
+}
+
+async fn install_codex_adapter(node: &Path, folder: &Path, progress: &(dyn Fn(String) + Send + Sync)) -> Result<(), String> {
+    let npm = npm_cli(node).ok_or("npm wasn't found next to Node.js. Install Node.js again, then try once more.")?;
+    std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    let mut command = tokio::process::Command::new(node);
+    command.args(adapter_args(&npm, folder));
+    crate::deps::supervise(command, ADAPTER_TIMEOUT, progress).await.map_err(|error| match error {
+        crate::deps::DepError::Failed { tail, .. } => format!("The connector couldn't be downloaded. Check your internet connection and try again.\n{}", tail.join("\n")),
+        crate::deps::DepError::Timeout => "The download took too long and was stopped. Try again.".into(),
+        other => other.to_string(),
+    })
+}
+
+/// What is on this computer right now. The PATH comes from Windows itself, since a program installed while Vatra was
+/// open isn't in the PATH Vatra started with.
+async fn detect_now(adapters: &Path) -> DetectedAgents {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    let root = npm_root().await;
+    let mut found = detect(&crate::deps::fresh_path(), home.as_deref(), root.as_deref());
+    let mut scripts = acp_packages(&adapters.join("node_modules"));
+    scripts.append(&mut found.acp_scripts);
+    found.acp_scripts = scripts;
+    found
+}
+
 /// Finds Claude Code, Codex, node and ACP adapters. `path` is the PATH to search, `home` the user's folder, and
 /// `npm_root` the global npm folder when known.
 pub fn detect(path: &OsStr, home: Option<&Path>, npm_root: Option<&Path>) -> DetectedAgents {
@@ -345,10 +397,12 @@ pub fn detect(path: &OsStr, home: Option<&Path>, npm_root: Option<&Path>) -> Det
             .find(|candidate| candidate.is_file())
     };
     let local_bin: Vec<PathBuf> = home.map(|home| home.join(".local").join("bin")).into_iter().collect();
+    // Where the Codex app and its installer put the program.
+    let codex_dirs: Vec<PathBuf> = home.map(|home| home.join("AppData/Local/Programs/OpenAI/Codex/bin")).into_iter().collect();
     let acp_scripts = npm_root.map(acp_packages).unwrap_or_default();
     DetectedAgents {
         claude: find(&["claude.exe", "claude"], &local_bin),
-        codex: find(&["codex.exe", "codex"], &[]),
+        codex: find(&["codex.exe", "codex"], &codex_dirs),
         node: find(&["node.exe", "node"], &[]),
         acp_scripts,
     }
@@ -472,10 +526,32 @@ pub(crate) async fn handle(service: &std::sync::Arc<crate::Service>, method: &st
             Ok(Value::Array(provider_models(url).await.map_err(failed)?))
         }
         "agents.detect" => {
-            let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            let root = npm_root().await;
-            Ok(serde_json::json!(detect(&path, home.as_deref(), root.as_deref())))
+            Ok(serde_json::json!(detect_now(&service.agents().adapters_dir()).await))
+        }
+        "agents.install_codex_adapter" => {
+            #[derive(Deserialize)]
+            struct Consent { #[serde(default)] consent: bool }
+            let request: Consent = parse(params)?;
+            if !request.consent {
+                return Err((-32602, "Installing the connector needs the person's agreement.".into()));
+            }
+            let folder = service.agents().adapters_dir();
+            let node = detect_now(&folder).await.node.ok_or_else(|| failed("Node.js isn't installed yet."))?;
+            let notify = |state: &str, line: Option<String>| service.notify(crate::Notification::Models {
+                method: "deps_install",
+                params: serde_json::json!({ "id": "codex-acp", "state": state, "line": line }),
+            });
+            notify("started", None);
+            match install_codex_adapter(&node, &folder, &|line| notify("progress", Some(line))).await {
+                Ok(()) => {
+                    notify("done", None);
+                    Ok(serde_json::json!(detect_now(&folder).await))
+                }
+                Err(error) => {
+                    notify("failed", Some(error.clone()));
+                    Err(failed(error))
+                }
+            }
         }
         "agents.configured" => {
             let app: Vec<String> = store.configured_agents().unwrap_or_default().into_iter().map(|row| row.name).collect();

@@ -119,7 +119,17 @@ pub async fn install(
 ) -> Result<(), DepError> {
     package(id).ok_or(DepError::NotAllowed)?;
     let mut command = Command::new(winget);
-    command.args(install_args(id)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    command.args(install_args(id));
+    supervise(command, timeout, progress).await
+}
+
+/// Runs an installer to its end and passes on the lines it prints. Everything it started ends with it on a timeout.
+pub(crate) async fn supervise(
+    mut command: Command,
+    timeout: Duration,
+    progress: &(dyn Fn(String) + Send + Sync),
+) -> Result<(), DepError> {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
     #[cfg(unix)]

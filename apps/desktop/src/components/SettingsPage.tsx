@@ -1,4 +1,4 @@
-import { Activity, ArrowLeft, Bot, Brain, FolderInput, KeyRound, Palette, Plug, Search, type LucideIcon } from "lucide-react";
+import { Activity, ArrowLeft, Bot, Brain, FolderInput, Gauge, KeyRound, Palette, Plug, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { copy, LANGUAGES, type Language } from "../copy";
 import { COMMAND_IDS, comboFromEvent, displayCombo, findConflict, type CommandId } from "../settings/keybindings";
@@ -117,8 +117,10 @@ export function SettingsPage({ onClose, onRestartService }: { onClose: () => voi
       { id: "agents", title: names.mine, keywords: [copy.agents.tab, "ACP", "Claude", "Codex", "providers", "API", "key", "cheie"] },
       { id: "models", title: names.local, keywords: [copy.models.tab, "llama.cpp", "inference", "download", "GGUF", "local"] },
       { id: "account", title: copy.chatgpt.title, keywords: ["authentication", "login", "OAuth"] },
-      { id: "limits", title: names.limits, keywords: ["usage", "quota", "subscription", "weekly", "session", "Claude", "Codex", "utilizare", "cotă"] },
       { id: "acp-market", title: names.more, keywords: ["ACP", "registry", "agents", "marketplace", "discover", "install"] },
+    ] },
+    { id: "limits", title: names.limits, icon: Gauge, pages: [
+      { id: "limits", title: names.limits, keywords: ["usage", "quota", "limits", "tokens", "limite", "consum", "subscription", "weekly", "session", "Claude", "Codex", "utilizare", "cotă"] },
     ] },
     { id: "accounts", title: names.accounts, icon: KeyRound, pages: [
       { id: "accounts", title: names.accounts, keywords: ["email", "IMAP", "calendar", "CalDAV", "Telegram", "search", "Brave", "password", "Google", "Microsoft"] },

@@ -19,7 +19,7 @@ const en = {
   startHere: "Start",
   settings: {
     general: "General", assistants: "AI assistants", accounts: "Accounts", tools: "Tools", memory: "Memory", import: "Import", status: "Status",
-    mine: "Connected", local: "On this computer", limits: "Limits", more: "Find more",
+    mine: "Connected", local: "On this computer", limits: "Usage", more: "Find more",
     recommended: "Recommended", all: "All tools", installed: "Installed", skills: "Skills", otherApps: "From other apps",
     found: "Results",
   },
@@ -68,7 +68,7 @@ const ro: ShellCopy = {
   startHere: "Începe",
   settings: {
     general: "General", assistants: "Asistenți AI", accounts: "Conturi", tools: "Unelte", memory: "Memorie", import: "Import", status: "Stare",
-    mine: "Conectați", local: "Pe acest calculator", limits: "Limite", more: "Găsește alții",
+    mine: "Conectați", local: "Pe acest calculator", limits: "Consum", more: "Găsește alții",
     recommended: "Recomandate", all: "Toate uneltele", installed: "Instalate", skills: "Abilități", otherApps: "Din alte aplicații",
     found: "Rezultate",
   },

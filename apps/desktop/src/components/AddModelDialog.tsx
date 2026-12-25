@@ -6,6 +6,7 @@ import { useClient } from "../rpc/context";
 import type { DetectedAgents, Provider, ProviderModel, SaveResult } from "../rpc/types";
 import { useAppStore } from "../state/store";
 import { AgentForm, RestartNotice } from "./AgentForm";
+import { DependencyDialog } from "./DependencyDialog";
 import { ProviderIcon } from "./ProviderIcon";
 
 type Step = "choose" | "account" | "key" | "done";
@@ -75,6 +76,8 @@ export function AccountChoices({ onSaved }: { onSaved: (result: SaveResult) => v
   const client = useClient();
   const agents = useAppStore((state) => state.agents);
   const [detected, setDetected] = useState<DetectedAgents | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [needsNode, setNeedsNode] = useState(false);
   const [busy, setBusy] = useState<"claude" | "chatgpt" | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -89,7 +92,26 @@ export function AccountChoices({ onSaved }: { onSaved: (result: SaveResult) => v
     finally { setBusy(null); }
   };
   const claudeReady = Boolean(detected?.claude);
-  const chatgptReady = Boolean(detected?.node && detected.acpScripts.length);
+  // Other companies' connectors can be in the same list, so the one for Codex is picked by its name.
+  const connector = detected?.acpScripts.find(([name]) => /codex/i.test(name))?.[1];
+  const codexReady = Boolean(detected?.node && connector);
+  const codexHere = Boolean(detected?.codex || connector);
+  const addCodex = async (found: DetectedAgents) => {
+    setNeedsNode(false);
+    if (!found.node) { setNeedsNode(true); return; }
+    let script = found.acpScripts.find(([name]) => /codex/i.test(name))?.[1];
+    if (!script) {
+      setBusy("chatgpt"); setConnecting(true); setError(null);
+      try {
+        const after = await client.call<DetectedAgents>("agents.install_codex_adapter", { consent: true });
+        setDetected(after);
+        script = after.acpScripts.find(([name]) => /codex/i.test(name))?.[1];
+        if (!script) throw new Error(copy.add.chatgptFailed);
+      } catch (caught) { setError((caught as Error).message); setBusy(null); return; }
+      finally { setConnecting(false); }
+    }
+    await save({ kind: "acp", name: "codex", node: found.node, script, subscription: true, managedAccount: false, codexBinary: null }, "chatgpt");
+  };
   const claudeAdded = agents.includes("claude");
   const chatgptAdded = agents.includes("codex");
   return (
@@ -97,20 +119,24 @@ export function AccountChoices({ onSaved }: { onSaved: (result: SaveResult) => v
       <ul className="account-list">
         <li>
           <ProviderIcon provider="claude" size={24} />
-          <div><b>{copy.add.claudeName}</b><small>{claudeReady ? copy.add.claudeReady : copy.add.claudeMissing}</small></div>
+          <div><b>{copy.add.claudeName}</b><small>{!detected ? copy.workspace.loading : claudeReady ? copy.add.claudeReady : copy.add.claudeMissing}</small></div>
           <button type="button" className="primary" disabled={!claudeReady || claudeAdded || busy !== null} onClick={() => detected?.claude && void save({ kind: "claude", binary: detected.claude }, "claude")}>
             {claudeAdded ? copy.add.alreadyAdded : busy === "claude" ? copy.add.adding : copy.add.useAccount}
           </button>
         </li>
         <li>
           <ProviderIcon provider="chatgpt" size={24} />
-          <div><b>{copy.add.chatgptName}</b><small>{chatgptReady ? copy.add.chatgptReady : copy.add.chatgptMissing}</small></div>
-          <button type="button" className="primary" disabled={!chatgptReady || chatgptAdded || busy !== null} onClick={() => detected?.node && void save({ kind: "acp", name: "codex", node: detected.node, script: detected.acpScripts[0][1], subscription: true, managedAccount: false, codexBinary: null }, "chatgpt")}>
-            {chatgptAdded ? copy.add.alreadyAdded : busy === "chatgpt" ? copy.add.adding : copy.add.useAccount}
+          <div><b>{copy.add.chatgptName}</b><small>{!detected ? copy.workspace.loading : connecting ? copy.add.chatgptConnecting : codexReady ? copy.add.chatgptReady : codexHere ? copy.add.chatgptConnector : copy.add.chatgptMissing}</small></div>
+          <button type="button" className="primary" disabled={!detected || !codexHere || chatgptAdded || busy !== null} onClick={() => detected && void addCodex(detected)}>
+            {chatgptAdded ? copy.add.alreadyAdded : connecting ? copy.add.connecting : busy === "chatgpt" ? copy.add.adding : codexReady ? copy.add.useAccount : copy.add.connect}
           </button>
         </li>
       </ul>
       {error ? <p role="alert">{error}</p> : null}
+      {needsNode ? <DependencyDialog id="OpenJS.NodeJS.LTS" onClose={(done) => {
+        setNeedsNode(false);
+        if (done) client.call<DetectedAgents>("agents.detect", {}).then((found) => { setDetected(found); if (found.node) void addCodex(found); }).catch((caught: Error) => setError(caught.message));
+      }} /> : null}
       <details>
         <summary>{copy.add.moreOptions}</summary>
         <AgentForm kinds={["claude", "acp"]} onSaved={onSaved} />

@@ -1,10 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 import { ClientProvider } from "../rpc/context";
 import { FakeService } from "../rpc/fake";
 import { setLanguage } from "../copy";
 import { initialState, useAppStore } from "../state/store";
+import { MemorySquares } from "./LocalAi";
 import { ModelsPage } from "./ModelsPage";
 
 const GIB = 1024 ** 3;
@@ -28,7 +29,7 @@ beforeEach(() => { setLanguage("en"); useAppStore.setState(initialState()); serv
 
 test("shows the estimate word without a check", async () => {
   setup();
-  const card = (await screen.findByText(local.slug, { selector: "b" })).closest("article") as HTMLElement;
+  const card = (await screen.findByText("Qwen3 4B", { selector: "b" })).closest("li") as HTMLElement;
   expect(within(card).getByText("Complete")).toBeTruthy();
   expect(within(card).getByText("Estimate")).toBeTruthy();
   expect(within(card).getByText(/Should handle tools, MCP and agents/)).toBeTruthy();
@@ -39,7 +40,7 @@ test("shows the estimate word without a check", async () => {
 
 test("measured label shows date, build, reasons and what the check didn't prove", async () => {
   setup({ "models.labels": [{ agent: local.agent, label: "partial", reasons: ["toolsUnreliable", "slow"], estimated: false, checkedAt: 1_700_000_000, llamaBuild: 12019, stale: true, results: { speed: { promptTps: 500, genTps: 3.2, seconds: 4 }, tools: { passed: 1, of: 2 }, toolFailures: [] } }] });
-  const card = (await screen.findByText(local.slug, { selector: "b" })).closest("article") as HTMLElement;
+  const card = (await screen.findByText("Qwen3 4B", { selector: "b" })).closest("li") as HTMLElement;
   expect(within(card).getByText("Partial")).toBeTruthy();
   expect(within(card).queryByText("Estimate")).toBeNull();
   expect(within(card).getByText(/with llama.cpp build 12019/)).toBeTruthy();
@@ -49,13 +50,60 @@ test("measured label shows date, build, reasons and what the check didn't prove"
   expect(within(card).getByText("3.2 tokens a second")).toBeTruthy();
 });
 
-test("download starts directly, no confirmation dialog in the way", async () => {
-  setup({ "models.suggest": [{ family: "Qwen3 4B", repo: "unsloth/Qwen3-4B-Instruct-2507-GGUF", variant: "Q4_K_M", size: 2.5 * GIB, estimate: estimate("split"), alternatives: [], unlockVramGib: 12, lowQuality: false, note: "Small and quick." }] });
-  expect(await screen.findByText(/Splits between GPU and RAM/)).toBeTruthy();
-  expect(screen.getByText(/With 12 GB of graphics memory/)).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Download" }));
-  expect(service.calls("models.download")).toEqual([{ repo: "unsloth/Qwen3-4B-Instruct-2507-GGUF", variant: "Q4_K_M", mmproj: false }]);
+const small = { family: "Qwen3", repo: "unsloth/Qwen3-8B-GGUF", variant: "Q4_K_M", size: 5 * GIB, estimate: { ...estimate("split") }, alternatives: [], unlockVramGib: 12, lowQuality: false, note: "Small and quick." };
+
+test("a suggestion says in plain words how it will run here, and one press downloads it", async () => {
+  setup({ "models.suggest": [small] });
+  const card = (await screen.findByRole("heading", { name: "Qwen3 8B" })).closest("li") as HTMLElement;
+  expect(within(card).getByText("Best for this computer")).toBeTruthy();
+  expect(within(card).getByText("Medium")).toBeTruthy();
+  expect(within(card).getByRole("img", { name: /Takes 9.0 GB while it works. Doesn't fit on the graphics card/ })).toBeTruthy();
+  await userEvent.click(within(card).getByRole("button", { name: "Download 5.0 GB" }));
+  expect(service.calls("models.download")).toEqual([{ repo: small.repo, variant: "Q4_K_M", mmproj: false }]);
   expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(await screen.findByText("Qwen3 8B is ready.")).toBeTruthy();
+});
+
+test("stopping a download is not reported as an error", async () => {
+  service.failures["models.download"] = { code: -32000, message: "the download was cancelled" };
+  setup({ "models.suggest": [small] });
+  await userEvent.click(await screen.findByRole("button", { name: "Download 5.0 GB" }));
+  await waitFor(() => expect((screen.getByRole("button", { name: "Download 5.0 GB" }) as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a model that is already here isn't offered for download again", async () => {
+  setup({ "models.suggest": [{ ...small, repo: local.repo }] });
+  const card = (await screen.findByRole("heading", { name: "Qwen3 4B" })).closest("li") as HTMLElement;
+  expect(await within(card).findByText("On your computer")).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: /Download/ })).toBeNull();
+});
+
+test("without the program that runs models, one press asks once and then goes on to the model by itself", async () => {
+  setup({
+    "models.suggest": [small], "llama.status": { installed: false, installCommand: "winget install ggml.llamacpp" },
+    "deps.status": { winget: true, packages: [{ id: "ggml.llamacpp", name: "llama.cpp", purpose: "localModels", command: "winget install", installed: false }] },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Download 5.0 GB" }));
+  const dialog = await screen.findByRole("dialog", { name: "Install llama.cpp?" });
+  expect(service.calls("deps.install")).toEqual([]);
+  expect(service.calls("models.download")).toEqual([]);
+  service.results["llama.status"] = { installed: true, install: { server: "x", build: 1, caps: { fit: true } } };
+  await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
+  await userEvent.click(await within(dialog).findByRole("button", { name: "Close" }));
+  await waitFor(() => expect(service.calls("models.download")).toHaveLength(1));
+});
+
+test("the memory squares follow what the service worked out, also when rounding would say otherwise", () => {
+  const used = (fit: "gpu" | "split" | "cpuOnly", needed: number, zone: string) => {
+    const view = render(<MemorySquares memory={{ fast: 7 * GIB, slow: 13 * GIB }} estimate={{ ...estimate(fit), needed: needed * GIB, fit }} />);
+    const count = view.container.querySelectorAll(`.memory-${zone} i[data-used="true"]`).length;
+    view.unmount();
+    return count;
+  };
+  expect(used("gpu", 7.6, "slow")).toBe(0);
+  expect(used("split", 7.1, "slow")).toBe(1);
+  expect(used("cpuOnly", 4, "fast")).toBe(0);
 });
 
 test("a variant that is too large can still be downloaded, with a warning", async () => {
@@ -84,12 +132,6 @@ test("a local check runs without a cost question", async () => {
   setup();
   await userEvent.click(await screen.findByRole("button", { name: "Check" }));
   expect(service.calls("models.check")).toEqual([{ agent: local.agent, consentCost: false }]);
-});
-
-test("missing llama.cpp is offered as one button, with no command to copy", async () => {
-  setup({ "llama.status": { installed: false, installCommand: "winget install ggml.llamacpp" } });
-  expect(await screen.findByRole("button", { name: "Install llama.cpp" })).toBeTruthy();
-  expect(screen.queryByText("winget install ggml.llamacpp")).toBeNull();
 });
 
 test("Romanian labels", async () => {

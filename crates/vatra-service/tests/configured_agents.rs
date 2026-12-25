@@ -2,7 +2,7 @@
 
 use vatra_core::{MemorySecretStore, SecretStore, Store};
 use vatra_service::config::{AgentConfig, Config, agent_secret};
-use vatra_service::setup::{AgentForm, agent_from_form, check_save, detect, list, provider_models, remove, save};
+use vatra_service::setup::{AgentForm, adapter_args, agent_from_form, check_save, detect, list, provider_models, remove, save};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -118,6 +118,25 @@ fn finds_installed_agents() {
     assert_eq!(found.codex, Some(bin.join("codex.exe")));
     assert_eq!(found.node, Some(bin.join("node.exe")));
     assert_eq!(found.acp_scripts, vec![("@zed-industries/codex-acp".to_string(), package.join("dist/index.js"))]);
+}
+
+#[test]
+fn finds_codex_where_its_installer_puts_it_even_when_it_is_not_on_the_path() {
+    let home = tempfile::tempdir().unwrap();
+    let codex = home.path().join("AppData/Local/Programs/OpenAI/Codex/bin/codex.exe");
+    std::fs::create_dir_all(codex.parent().unwrap()).unwrap();
+    std::fs::write(&codex, b"").unwrap();
+    assert_eq!(detect(std::ffi::OsStr::new(""), Some(home.path()), None).codex, Some(codex));
+}
+
+#[test]
+fn the_codex_connector_is_pinned_kept_apart_and_runs_no_install_scripts() {
+    let args = adapter_args(std::path::Path::new("npm-cli.js"), std::path::Path::new("adapters"));
+    let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
+    assert_eq!(args[..4], ["npm-cli.js", "install", "--prefix", "adapters"]);
+    assert!(args.contains(&"--ignore-scripts".into()));
+    let package = args.last().unwrap();
+    assert!(package.strip_prefix("@agentclientprotocol/codex-acp@").is_some_and(|version| version.split('.').count() == 3));
 }
 
 #[tokio::test]

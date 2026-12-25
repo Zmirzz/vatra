@@ -15,6 +15,16 @@ fn parse_models(response: &Value) -> Value {
 }
 
 pub async fn probe_models(binary: &Path, hidden_env: &[String]) -> Result<Value, String> {
+    ask(binary, hidden_env, None).await.map(|response| parse_models(&response))
+}
+
+/// What Claude Code says about the account's limits, the same numbers its `/usage` shows. No message is sent.
+pub async fn probe_usage(binary: &Path, hidden_env: &[String]) -> Result<Value, String> {
+    ask(binary, hidden_env, Some("get_usage")).await
+}
+
+/// Starts Claude Code, waits until it is ready and returns that answer, or the answer to one more control request.
+async fn ask(binary: &Path, hidden_env: &[String], then: Option<&str>) -> Result<Value, String> {
     let mut command = Command::new(binary);
     command.args(["--input-format","stream-json","--output-format","stream-json","--verbose",
         "--setting-sources","","--settings", r#"{"disableAllHooks":true}"#,
@@ -25,30 +35,36 @@ pub async fn probe_models(binary: &Path, hidden_env: &[String]) -> Result<Value,
     #[cfg(windows)] command.creation_flags(0x08000000);
     #[cfg(unix)] command.process_group(0);
     let tree = ProcessGroup::new().map_err(|_| "Couldn't track Claude Code".to_string())?;
-    let mut child = command.spawn().map_err(|_| "Couldn't start Claude Code to read its models".to_string())?;
+    let mut child = command.spawn().map_err(|_| "Couldn't start Claude Code".to_string())?;
     tree.adopt(&child).map_err(|_| "Couldn't track Claude Code".to_string())?;
-    let result = timeout(Duration::from_secs(20), async {
+    let result = timeout(Duration::from_secs(45), async {
         let mut input = child.stdin.take().ok_or("Claude Code has no input")?;
         let output = child.stdout.take().ok_or("Claude Code has no output")?;
         input.write_all(b"{\"type\":\"control_request\",\"request_id\":\"vatra-models\",\"request\":{\"subtype\":\"initialize\"}}\n")
-            .await.map_err(|_| "Couldn't ask Claude Code for its models")?;
+            .await.map_err(|_| "Couldn't ask Claude Code")?;
         let mut reader = BufReader::new(output);
         for _ in 0..100 {
             let mut line = String::new();
-            let count = (&mut reader).take(1024 * 1024 + 1).read_line(&mut line).await.map_err(|_| "Couldn't read Claude Code's models")?;
+            let count = (&mut reader).take(1024 * 1024 + 1).read_line(&mut line).await.map_err(|_| "Couldn't read Claude Code's answer")?;
             if count == 0 || count > 1024 * 1024 { break; }
             let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
             if message["type"] == "control_response" && message["response"]["request_id"] == "vatra-models" {
                 if message["response"]["subtype"] == "error" { break; }
-                return Ok(parse_models(&message["response"]["response"]));
+                let Some(subtype) = then else { return Ok(message["response"]["response"].clone()) };
+                let request = json!({"type":"control_request","request_id":"vatra-then","request":{"subtype":subtype}});
+                input.write_all(format!("{request}\n").as_bytes()).await.map_err(|_| "Couldn't ask Claude Code")?;
+            }
+            if message["type"] == "control_response" && message["response"]["request_id"] == "vatra-then" {
+                if message["response"]["subtype"] == "error" { break; }
+                return Ok(message["response"]["response"].clone());
             }
         }
-        Err("Claude Code didn't report its models. Update Claude Code and try again.")
+        Err("Claude Code didn't answer. Update Claude Code and try again.")
     }).await;
     let _ = tree.kill_all();
     let _ = child.start_kill();
     let _ = timeout(Duration::from_secs(2), child.wait()).await;
-    result.map_err(|_| "Reading Claude Code's models timed out".to_string())?.map_err(String::from)
+    result.map_err(|_| "Claude Code took too long to answer".to_string())?.map_err(String::from)
 }
 
 #[cfg(test)]
