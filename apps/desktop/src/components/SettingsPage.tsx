@@ -1,9 +1,10 @@
-import { Activity, BookOpen, Bot, Brain, Gauge, KeyRound, Boxes, Download, Flame, FolderInput, Palette, Plug, Search, Store, UserRound, X, type LucideIcon } from "lucide-react";
+import { Activity, ArrowLeft, Bot, Brain, FolderInput, KeyRound, Palette, Plug, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { copy, LANGUAGES, type Language } from "../copy";
 import { COMMAND_IDS, comboFromEvent, displayCombo, findConflict, type CommandId } from "../settings/keybindings";
 import { resetPreferences, updatePreferences, usePreferences, type Preferences } from "../settings/preferences";
 import { themes, type ThemeId } from "../settings/themes";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { ImportPage } from "./ImportPage";
 import { ChatgptAccount } from "./ChatgptAccount";
 import { ExtensionsPage } from "./ExtensionsPage";
@@ -18,9 +19,8 @@ import { InstalledMcpPage } from "./InstalledMcpPage";
 import { UpdateStatus } from "./UpdateStatus";
 import { AccountsPage } from "./hub/AccountsPage";
 import { StatusPage } from "./hub/StatusPage";
-import { useMore } from "../hub/moreCopy";
+import { useShell } from "../hub/shellCopy";
 import { McpMarketPage } from "./hub/McpMarketPage";
-import { hubCopy } from "../hub/copy";
 import { useAppStore } from "../state/store";
 
 const THEME_IDS = Object.keys(themes) as ThemeId[];
@@ -106,41 +106,43 @@ export function SettingsPage({ onClose, onRestartService }: { onClose: () => voi
   const preferences = usePreferences((state) => state.preferences);
   const set = (change: Partial<Preferences>) => updatePreferences(change);
   const ro = preferences.language === "ro";
-  const moreCopy = useMore();
-  const groups: { title: string; pages: { id: typeof page; title: string; keywords: string[] }[] }[] = [
-    { title: ro ? "GENERAL" : "GENERAL", pages: [
-      { id: "general" as const, title: copy.appearance, keywords: [copy.language, copy.mode, copy.keyboard, copy.sendShortcut, copy.fontScale, copy.density, copy.service, copy.restartService, "shortcuts", "keybindings"] },
+  const shell = useShell();
+  const names = shell.settings;
+  // Few sections, each with its own pages. The pages keep their ids, so a link from elsewhere still opens the right one.
+  const sections: { id: string; title: string; icon: LucideIcon; pages: { id: typeof page; title: string; keywords: string[] }[] }[] = [
+    { id: "general", title: names.general, icon: Palette, pages: [
+      { id: "general", title: names.general, keywords: [copy.appearance, copy.language, copy.mode, copy.keyboard, copy.sendShortcut, copy.fontScale, copy.density, copy.service, copy.restartService, "shortcuts", "keybindings"] },
     ] },
-    { title: ro ? "AI ȘI AGENȚI" : "AI & AGENTS", pages: [
-      { id: "models" as const, title: copy.models.tab, keywords: ["llama.cpp", "inference", "download", "GGUF"] },
-      { id: "agents" as const, title: copy.agents.tab, keywords: ["ACP", "Claude", "Codex", "providers", "API"] },
-      { id: "acp-market" as const, title: "ACP Marketplace", keywords: ["registry", "agents", "discover", "install"] },
-      { id: "account" as const, title: copy.chatgpt.title, keywords: ["authentication", "login", "OAuth"] },
-      { id: "memory" as const, title: ro ? "Memorie" : "Memory", keywords: ["about me", "facts", "remember", "profile", "preferences", "despre mine", "reține", "profil"] },
-      { id: "limits" as const, title: ro ? "Limite" : "Limits", keywords: ["usage", "quota", "subscription", "weekly", "session", "Claude", "Codex", "utilizare", "cotă"] },
+    { id: "assistants", title: names.assistants, icon: Bot, pages: [
+      { id: "agents", title: names.mine, keywords: [copy.agents.tab, "ACP", "Claude", "Codex", "providers", "API", "key", "cheie"] },
+      { id: "models", title: names.local, keywords: [copy.models.tab, "llama.cpp", "inference", "download", "GGUF", "local"] },
+      { id: "account", title: copy.chatgpt.title, keywords: ["authentication", "login", "OAuth"] },
+      { id: "limits", title: names.limits, keywords: ["usage", "quota", "subscription", "weekly", "session", "Claude", "Codex", "utilizare", "cotă"] },
+      { id: "acp-market", title: names.more, keywords: ["ACP", "registry", "agents", "marketplace", "discover", "install"] },
     ] },
-    { title: ro ? "SERVICII" : "SERVICES", pages: [
-      { id: "accounts" as const, title: hubCopy().accountsTitle, keywords: ["email", "IMAP", "calendar", "CalDAV", "Telegram", "search", "Brave", "password"] },
+    { id: "accounts", title: names.accounts, icon: KeyRound, pages: [
+      { id: "accounts", title: names.accounts, keywords: ["email", "IMAP", "calendar", "CalDAV", "Telegram", "search", "Brave", "password", "Google", "Microsoft"] },
     ] },
-    { title: ro ? "EXTENSII" : "EXTENSIONS", pages: [
-      { id: "market" as const, title: copy.market.tab, keywords: ["MCP", "marketplace", "connections"] },
-      { id: "mcp-market" as const, title: ro ? "Magazin de unelte (MCP)" : "Tool store (MCP)", keywords: ["MCP", "marketplace", "registry", "servers", "tools", "discover", "install", "store"] },
-      { id: "mcp-installed" as const, title: ro ? "Servere MCP instalate" : "Installed MCP Servers", keywords: ["connect", "configure", "OAuth", "tools", "resources", "prompts"] },
-      { id: "skills" as const, title: "Skills Manager", keywords: ["SKILL.md", "directories", "instructions", "install"] },
-      { id: "extensions" as const, title: copy.transfer.extensions, keywords: ["skills", "MCP", "permissions", "tools"] },
+    { id: "tools", title: names.tools, icon: Plug, pages: [
+      { id: "market", title: names.recommended, keywords: [copy.market.tab, "MCP", "marketplace", "connections", "Notion", "GitHub"] },
+      { id: "mcp-market", title: names.all, keywords: ["MCP", "marketplace", "registry", "servers", "tools", "discover", "install", "store", "magazin"] },
+      { id: "mcp-installed", title: names.installed, keywords: ["MCP", "connect", "configure", "OAuth", "tools", "resources", "prompts"] },
+      { id: "skills", title: names.skills, keywords: ["skills", "SKILL.md", "directories", "instructions", "install"] },
+      { id: "extensions", title: names.otherApps, keywords: [copy.transfer.extensions, "skills", "MCP", "permissions", "tools"] },
     ] },
-    { title: ro ? "SISTEM" : "SYSTEM", pages: [
-      { id: "status" as const, title: moreCopy.statusTitle, keywords: ["health", "problems", "errors", "diagnostics", "working"] },
-      { id: "import" as const, title: copy.transfer.tab, keywords: ["history", "data", "migration", "transfer"] },
+    { id: "memory", title: names.memory, icon: Brain, pages: [
+      { id: "memory", title: names.memory, keywords: ["about me", "facts", "remember", "profile", "preferences", "despre mine", "reține", "profil"] },
+    ] },
+    { id: "import", title: names.import, icon: FolderInput, pages: [
+      { id: "import", title: names.import, keywords: ["history", "data", "migration", "transfer", "Claude Code", "Codex"] },
+    ] },
+    { id: "status", title: names.status, icon: Activity, pages: [
+      { id: "status", title: names.status, keywords: ["health", "problems", "errors", "diagnostics", "working"] },
     ] },
   ];
+  const section = sections.find((candidate) => candidate.pages.some((item) => item.id === page)) ?? sections[0];
   const matches = (item: { title: string; keywords: string[] }) => [item.title, ...item.keywords].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-  const pageTitle = groups.flatMap((group) => group.pages).find((item) => item.id === page)?.title ?? copy.settings;
-  const icons: Record<typeof page, LucideIcon> = {
-    general: Palette, agents: Bot, account: UserRound, models: Boxes,
-    import: FolderInput, market: Plug, extensions: Download,
-    "acp-market": Store, "mcp-market": Store, "mcp-installed":Plug, skills: BookOpen, accounts: KeyRound, status: Activity, limits: Gauge, memory: Brain,
-  };
+  const found = query.trim() ? sections.flatMap((item) => item.pages.filter(matches).map((entry) => ({ ...entry, icon: item.icon }))) : [];
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -170,28 +172,32 @@ export function SettingsPage({ onClose, onRestartService }: { onClose: () => voi
   }, []);
 
   return (
-    <div className="dialog-backdrop">
+    <div className="settings-screen">
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="settings-title" className="settings">
         <header className="settings-head">
-          <h2 id="settings-title"><Flame size={17} aria-hidden="true" /><span className="settings-brand" aria-hidden="true">Vatra / </span>{copy.settings}</h2>
-          <button type="button" className="icon" aria-label={copy.close} title={copy.close} onClick={onClose}>
-            <X size={16} aria-hidden="true" />
+          <button type="button" className="settings-back" aria-label={copy.close} onClick={onClose}>
+            <ArrowLeft size={18} aria-hidden="true" />{shell.backToApp}
           </button>
+          <h2 id="settings-title">{copy.settings}</h2>
         </header>
         <div className="settings-layout">
           <nav className="settings-nav" aria-label={copy.settings}>
             <div className="settings-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label={ro ? "Caută în setări" : "Search settings"} placeholder={ro ? "Caută în setări…" : "Search settings…"} value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-            {groups.map((group) => {
-              const pages = group.pages.filter(matches);
-              return pages.length ? <div className="settings-nav-group" key={group.title}>
-                <h3>{group.title}</h3>
-                {pages.map((item) => { const Icon = icons[item.id]; return <button key={item.id} type="button" aria-current={page === item.id ? "page" : undefined} aria-controls="settings-content" onClick={() => setPage(item.id)}><Icon size={15} aria-hidden="true" />{item.title}</button>; })}
-              </div> : null;
-            })}
-            {!groups.some((group) => group.pages.some(matches)) ? <p role="status" className="help">{ro ? "Nicio setare găsită." : "No matching settings."}</p> : null}
+            <div className="settings-nav-group">
+              {query.trim() ? found.map(({ id, title, icon: Icon }) => (
+                <button key={id} type="button" aria-current={page === id ? "page" : undefined} aria-controls="settings-content" onClick={() => setPage(id)}><Icon size={18} aria-hidden="true" />{title}</button>
+              )) : sections.map(({ id, title, icon: Icon, pages }) => (
+                <button key={id} type="button" aria-current={section.id === id ? "page" : undefined} aria-controls="settings-content" onClick={() => setPage(pages[0].id)}><Icon size={18} aria-hidden="true" />{title}</button>
+              ))}
+            </div>
+            {query.trim() && found.length === 0 ? <p role="status" className="help">{ro ? "Nicio setare găsită." : "No matching settings."}</p> : null}
           </nav>
-          <div className="settings-body" id="settings-content" role="region" aria-label={pageTitle} key={page} tabIndex={0}>
-          <h2 className="settings-page-title">{pageTitle}</h2>
+          <div className="settings-body" id="settings-content" role="region" aria-label={section.title} key={page} tabIndex={0}>
+          <h2 className="settings-page-title">{section.title}</h2>
+          {section.pages.length > 1 ? <div className="settings-tabs" role="group" aria-label={section.title}>
+            {section.pages.map((item) => <button key={item.id} type="button" aria-current={page === item.id ? "page" : undefined} onClick={() => setPage(item.id)}>{item.title}</button>)}
+          </div> : null}
+          <ErrorBoundary resetKey={page}>
           {page === "memory" ? <MemoryPage /> : page === "limits" ? <LimitsPage /> : page === "status" ? <StatusPage /> : page === "accounts" ? <AccountsPage /> : page === "mcp-installed" ? <InstalledMcpPage /> : page === "skills" ? <SkillsPage /> : page === "acp-market" ? <RegistryPage ecosystem="acp" /> : page === "mcp-market" ? <McpMarketPage onManage={() => setPage("mcp-installed")} /> : page === "agents" ? <AgentsPage /> : page === "account" ? <ChatgptAccount /> : page === "import" ? <ImportPage onMarket={() => setPage("market")} /> : page === "market" ? <MarketPage onManage={() => setPage("extensions")} /> : page === "extensions" ? <ExtensionsPage /> : page === "models" ? <ModelsPage /> : <>
           <section>
             <h3>{copy.appearance}</h3>
@@ -221,7 +227,7 @@ export function SettingsPage({ onClose, onRestartService }: { onClose: () => voi
                     {copy.accentDefault}
                   </button>
                 ) : null}
-                <input type="color" aria-label={copy.accent} value={preferences.accent ?? "#d0213b"} onChange={(event) => set({ accent: event.target.value })} />
+                <input type="color" aria-label={copy.accent} value={preferences.accent ?? "#b01e2f"} onChange={(event) => set({ accent: event.target.value })} />
               </span>
             </div>
             <Row label={copy.fontScale}>
@@ -270,6 +276,7 @@ export function SettingsPage({ onClose, onRestartService }: { onClose: () => voi
             </button>
           </div>
           </>}
+          </ErrorBoundary>
           </div>
         </div>
       </div>

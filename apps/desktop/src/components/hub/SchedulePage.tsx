@@ -3,6 +3,7 @@ import {agentLabel} from "../../conversation/labels";
 import {useCallback, useEffect, useState, type FormEvent} from "react";
 import {useHubCopy} from "../../hub/copy";
 import {useHubFocus} from "../../hub/focus";
+import {useShell} from "../../hub/shellCopy";
 import {useMore} from "../../hub/moreCopy";
 import {fromInput, formatWhen, toInputDate, toInputTime, tzOffsetMin} from "../../hub/time";
 import type {Schedule, ScheduledRun, ScheduledTask} from "../../hub/types";
@@ -33,6 +34,8 @@ export function SchedulePage() {
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<ScheduledTask | "new" | null>(null);
+  const [removing, setRemoving] = useState<number | null>(null);
+  const shell = useShell();
 
   const load = useCallback(async () => {
     try {
@@ -74,7 +77,7 @@ export function SchedulePage() {
       {editing ? (
         <TaskForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? null : editing} agents={agents} projects={projects}
           onCancel={() => setEditing(null)}
-          onSave={async (body) => { await act("schedule.save", body); setEditing(null); }} />
+          onSave={async (body) => { await rpc.call("schedule.save", body); setEditing(null); setError(null); await load(); }} />
       ) : null}
       {tasks === null && !error ? <p role="status">{t.loading}</p> : null}
       {tasks && tasks.length === 0 && !editing ? (
@@ -92,8 +95,14 @@ export function SchedulePage() {
               <button type="button" onClick={() => void act("schedule.run_now", {id: task.id})}><Play size={14} aria-hidden="true" />{t.runNow}</button>
               <button type="button" onClick={() => setEditing(task)}>{t.edit}</button>
               <button type="button" aria-pressed={task.enabled} onClick={() => void act("schedule.save", {id: task.id, name: task.name, prompt: task.prompt, agent: task.agent, project_id: task.project_id, schedule: task.schedule, kind: task.kind, options: task.options, enabled: !task.enabled})}>{task.enabled ? t.enable : t.disable}</button>
-              <button type="button" className="icon" aria-label={`${t.delete}: ${task.name}`} onClick={() => void act("schedule.delete", {id: task.id})}><Trash2 size={14} aria-hidden="true" /></button>
+              <button type="button" className="icon" aria-label={`${t.delete}: ${task.name}`} onClick={() => setRemoving(task.id)}><Trash2 size={16} aria-hidden="true" /></button>
             </div>
+            {removing === task.id ? (
+              <div className="line-confirm" role="alertdialog" aria-label={shell.confirmRemove(task.name)}>
+                <span>{shell.confirmRemove(task.name)}</span>
+                <div className="row"><button type="button" onClick={() => setRemoving(null)}>{t.cancel}</button><button type="button" className="danger" onClick={() => { setRemoving(null); void act("schedule.delete", {id: task.id}); }}>{t.delete}</button></div>
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -125,6 +134,7 @@ function TaskForm({initial, agents, projects, onCancel, onSave}: {
 }) {
   const t = useHubCopy();
   const m = useMore();
+  const shell = useShell();
   const first = initial?.schedule;
   const soon = Math.floor(Date.now() / 1000) + 3600;
   const [name, setName] = useState(initial?.name ?? "");
@@ -153,7 +163,8 @@ function TaskForm({initial, agents, projects, onCancel, onSave}: {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const schedule = build();
-    if (!schedule || !name.trim() || !prompt.trim() || (type === "agent" && !agent)) { setProblem(t.saveError); return; }
+    if (!name.trim() || !prompt.trim()) { setProblem(shell.needTask); return; }
+    if (!schedule || (type === "agent" && !agent)) { setProblem(t.saveError); return; }
     setBusy(true);
     try {
       await onSave({

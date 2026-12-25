@@ -10,7 +10,7 @@ export const pickerEn = {
   chat: { delete: "Delete conversation", confirm: "Delete this conversation for good? Its messages can't be brought back.", deleteNow: "Delete", keep: "Keep it", failed: "Couldn't delete it." },
   picker: {
     loading: "Loading available models\u2026", loadFailed: "Couldn't load these models. Close and reopen to try again.",
-    defaults: "Use provider defaults", automatic: "Default", effort: "Thinking effort",
+    defaults: "Back to the default model", automatic: "Default", effort: "Thinking effort",
     effortNames: { low: "Low", medium: "Medium", high: "High", xhigh: "Very high", max: "Maximum", minimal: "Minimal", none: "None" },
     label: "Model",
     search: "Search models…",
@@ -58,7 +58,7 @@ export const pickerEn = {
     addModel: "Add model",
     moreOptions: "More options",
     doneTitle: "Added",
-    doneBody: "Saved. One restart and it shows up in the list.",
+    doneBody: "It shows up in the list of models.",
   },
   market: {
     tab: "Connections",
@@ -133,7 +133,7 @@ export const pickerRo: typeof pickerEn = {
   chat: { delete: "Șterge conversația", confirm: "Ștergi definitiv această conversație? Mesajele ei nu mai pot fi aduse înapoi.", deleteNow: "Șterge", keep: "Las-o", failed: "Nu s-a putut șterge." },
   picker: {
     loading: "Se \u00eencarc\u0103 modelele disponibile\u2026", loadFailed: "Nu am putut \u00eenc\u0103rca modelele. \u00cenchide \u0219i redeschide pentru a re\u00eencerca.",
-    defaults: "Folose\u0219te set\u0103rile furnizorului", automatic: "Implicit", effort: "C\u00e2t s\u0103 g\u00e2ndeasc\u0103",
+    defaults: "Revino la modelul implicit", automatic: "Implicit", effort: "C\u00e2t s\u0103 g\u00e2ndeasc\u0103",
     effortNames: { low: "Pu\u021bin", medium: "Mediu", high: "Mult", xhigh: "Foarte mult", max: "Maxim", minimal: "Minim", none: "Deloc" },
     label: "Model",
     search: "Caută un model…",
@@ -181,7 +181,7 @@ export const pickerRo: typeof pickerEn = {
     addModel: "Adaugă modelul",
     moreOptions: "Mai multe opțiuni",
     doneTitle: "Adăugat",
-    doneBody: "Salvat. O repornire și apare în listă.",
+    doneBody: "Apare în lista de modele.",
   },
   market: {
     tab: "Conexiuni",

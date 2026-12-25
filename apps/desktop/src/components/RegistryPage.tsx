@@ -3,6 +3,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useClient } from "../rpc/context";
 import { usePreferences } from "../settings/preferences";
+import { useAppStore } from "../state/store";
+import { RestartNotice } from "./AgentForm";
 import { McpInstaller, type McpSource } from "./McpInstaller";
 
 type Entry = {
@@ -31,6 +33,9 @@ export function RegistryPage({ ecosystem }: { ecosystem: "acp" | "mcp" }) {
   const [installed, setInstalled] = useState<{id:number;alias:string;source:McpSource}[]>([]);
   const [installing, setInstalling] = useState<string | null>(null);
   const [installNotice, setInstallNotice] = useState<{id:string;text:string} | null>(null);
+  // Each installed assistant is applied by its own notice.
+  const [added, setAdded] = useState(0);
+  const running = useAppStore((state) => state.sessions.filter((session) => session.running).length);
   const generation = useRef(0);
   const lastQuery = useRef("");
 
@@ -89,20 +94,21 @@ export function RegistryPage({ ecosystem }: { ecosystem: "acp" | "mcp" }) {
     try {
       const alias = ((entry.id.split("/").at(-1) ?? entry.name).replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 80) || entry.name);
       await client.call("registry.acp_install", { id: entry.id, version: entry.version, alias });
-      setInstallNotice({id:entry.id,text:ro?"Agent instalat. Repornești aplicația pentru a-l vedea.":"Agent installed. Restart the app to see it."});
+      setAdded((count) => count + 1);
     } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
     finally { setInstalling(null); }
   }
 
   return <section className="registry-page">
-    <p className="help">{ro ? "Găsește agenți și instrumente în registrul oficial. Verifică la fiecare dacă funcționează cu ce ai și dacă cere autentificare." : "Find agents and tools in the official registry. Check each one works with what you have and whether it needs you to sign in."}</p>
+    <p className="help">{ro ? "Alți asistenți din lista oficială. Unii cer un cont la compania lor." : "More assistants from the official list. Some need an account with their company."}</p>
     <form className="registry-search" onSubmit={(event) => { event.preventDefault(); void load(); }}>
       <input type="search" aria-label={ro ? "Caută în registru" : "Search registry"} placeholder={ro ? "Nume, editor sau descriere…" : "Name, publisher or description…"} value={query} maxLength={256} onChange={(event) => setQuery(event.target.value)} />
       <button type="submit" disabled={busy}>{ro ? "Caută" : "Search"}</button>
-      {ecosystem === "acp" ? <label><input type="checkbox" checked={platformOnly} onChange={(event) => setPlatformOnly(event.target.checked)} />{ro ? "Distribuție pentru acest sistem" : "Distribution for this system"}</label> : null}
+      {ecosystem === "acp" ? <label><input type="checkbox" checked={platformOnly} onChange={(event) => setPlatformOnly(event.target.checked)} />{ro ? "Doar cei care merg pe acest calculator" : "Only those that work on this computer"}</label> : null}
     </form>
     {busy ? <p role="status">{ro ? "Se încarcă registrul…" : "Loading registry…"}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
+    {added ? <RestartNotice key={added} runningTurns={running} onLater={() => setAdded(0)} /> : null}
     {installNotice ? <p role="status">{installNotice.text}</p> : null}
     {configuration !== null ? <McpInstaller key={configuration.document} initialDocument={configuration.document} source={configuration.source} onSaved={()=>{void client.call<typeof installed>("mcp.sources",{}).then(setInstalled).catch(()=>undefined);}} onCancel={() => setConfiguration(null)} /> : null}
     {result && !result.entries.length ? <p role="status">{ro ? "Niciun rezultat." : "No results."}</p> : null}

@@ -19,17 +19,15 @@ beforeEach(() => { setLanguage("en"); useAppStore.setState(initialState()); serv
 
 test("Agents is reachable from Settings and setup can be reopened", async () => {
   render(<ClientProvider client={service.client}><SettingsPage onClose={() => undefined} /></ClientProvider>);
-  await userEvent.click(screen.getByRole("button", { name: "Agents" }));
-  expect(await screen.findByRole("button", { name: "Add an agent" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "AI assistants" }));
+  expect(await screen.findByRole("button", { name: "Add an assistant" })).toBeTruthy();
 });
 
 test("setup opens for a first empty agent list and every step can be skipped", async () => {
   useAppStore.setState({ agentsLoaded: true });
   render(<ClientProvider client={service.client}><App /></ClientProvider>);
   const dialog = await screen.findByRole("dialog", { name: "Let's set Vatra up" });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
-  expect(within(dialog).getByRole("heading", { name: "Choose a model" })).toBeTruthy();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
+  expect(within(dialog).getByRole("heading", { name: "How do you want to use the AI?" })).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
   expect(service.calls("onboarding.done")).toEqual([{}]);
@@ -73,14 +71,12 @@ test("saving a model clears its password field and editing preserves an existing
 });
 
 test("setup includes Import only when sources exist and opens a conversation with the chosen agent", async () => {
-  useAppStore.setState({ agents: ["local:one", "local:two"], projects: [{ id: 4, name: "Work", path: null }] });
+  useAppStore.setState({ status: "connected", agents: ["local:one", "local:two"], projects: [{ id: 4, name: "Work", path: null }] });
   service.results["sessions.create"] = { id: 8 };
   render(<ClientProvider client={service.client}><Onboarding sources onDone={() => undefined} /></ClientProvider>);
+  await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+  expect(screen.getByRole("heading", { name: "Bring your things along" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-  expect(screen.getByRole("heading", { name: "Bring your tools over" })).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Skip" }));
-  await userEvent.click(screen.getByRole("button", { name: "Skip" }));
-  await userEvent.click(screen.getByRole("button", { name: "Skip" }));
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Agents" }), "local:two");
   await userEvent.click(screen.getByRole("button", { name: "Start a conversation" }));
   expect(service.calls("sessions.create")).toEqual([{ project_id: 4, agent: "local:two" }]);
@@ -124,7 +120,7 @@ test("Hugging Face token is hidden and cleared after storage", async () => {
 test("subscription agents offer native comparison while isolated engine task runs stay unavailable", async () => {
   useAppStore.setState({ agents: ["claude"] });
   render(<ClientProvider client={service.client}><ModelsPage /></ClientProvider>);
-  const card = (await screen.findByText("claude")).closest("article") as HTMLElement;
+  const card = (await screen.findByText("Claude Code", { selector: "b" })).closest("article") as HTMLElement;
   expect(within(card).queryByRole("button", { name: "Run six tasks" })).toBeNull();
   expect(service.calls("parity.run")).toEqual([]);
   expect(within(card).getByText(/Isolated task runs are available only for local and API model agents/)).toBeTruthy();
@@ -139,9 +135,9 @@ test("configured file agents are read-only and a saved change warns about active
   service.results["agents.configured"] = { agents: [{ name: "from-file", kind: "model", source: "file", model: "model-x" }, { name: "from-app", kind: "model", source: "app", model: "model-y" }], summarizer: null };
   service.results["agents.remove"] = { restartNeeded: true, runningTurns: 2 };
   render(<ClientProvider client={service.client}><SettingsPage onClose={() => undefined} /></ClientProvider>);
-  await userEvent.click(screen.getByRole("button", { name: "Agents" }));
+  await userEvent.click(screen.getByRole("button", { name: "AI assistants" }));
   const fileItem = (await screen.findByText("from-file", { selector: "b" })).closest("li") as HTMLElement;
-  expect(within(fileItem).getByText("From vatra.toml")).toBeTruthy();
+  expect(within(fileItem).getByText("From the settings file")).toBeTruthy();
   expect(within(fileItem).queryByRole("button", { name: "Change" })).toBeNull();
   expect(within(fileItem).queryByRole("button", { name: "Remove" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -152,7 +148,7 @@ test("configured file agents are read-only and a saved change warns about active
 
 test("the model step offers llama installation even if suggestions could not load", async () => {
   render(<ClientProvider client={service.client}><Onboarding sources={false} onDone={() => undefined} /></ClientProvider>);
-  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await userEvent.click(screen.getByRole("radio", { name: /Free, on this computer/ }));
   expect(await screen.findByRole("button", { name: "Install llama.cpp" })).toBeTruthy();
 });
 

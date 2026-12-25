@@ -6,6 +6,7 @@ import { FakeService, flush } from "../rpc/fake";
 import type { ApprovalRequest, Session } from "../rpc/types";
 import { resetAnswerGuard } from "../conversation/answer";
 import { initialState, useAppStore } from "../state/store";
+import { workspaceCache } from "../workspace/store";
 import { Sidebar } from "./Sidebar";
 
 const session = (id: number, title: string, overrides: Partial<Session> = {}): Session => ({
@@ -161,7 +162,7 @@ test("search covers every project, ignoring case and diacritics", async () => {
 test("the new session button clears the current session", async () => {
   useAppStore.setState({ activeSessionId: 3, sessions: [session(3, "Old")] });
   renderSidebar();
-  await userEvent.click(screen.getByRole("button", { name: /new session/i }));
+  await userEvent.click(screen.getByRole("button", { name: /new conversation/i }));
   expect(useAppStore.getState().activeSessionId).toBeNull();
 });
 
@@ -233,4 +234,33 @@ test("sessions without a project appear in the Chats section", () => {
   expect(within(chats).getByText("Direct question")).toBeTruthy();
   const personal = screen.getByRole("group", { name: "Personal" });
   expect(within(personal).getByText("Project work")).toBeTruthy();
+});
+
+test("a session that only asks a question shows it instead of breaking the list", async () => {
+  useAppStore.setState({
+    sessions: [session(1, "Trip", { running: true })],
+    questions: [{ id: "q", session_id: 1, questions: [] } as never],
+  });
+  renderSidebar();
+  expect(screen.getByText("Trip")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Answer" }));
+  await flush();
+  expect(useAppStore.getState().activeSessionId).toBe(1);
+});
+
+test("a request is not asked twice when its conversation is already open", () => {
+  useAppStore.setState({ activeSessionId: 1, sessions: [session(1, "Fix", { running: true })], approvals: [approval(1, "ls")] });
+  renderSidebar();
+  expect(screen.getByText("Fix")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+});
+
+test("a conversation opens from another section too", async () => {
+  workspaceCache.select({ projectId: null, area: "calendar", itemId: null });
+  useAppStore.setState({ sessions: [session(4, "Open me")] });
+  renderSidebar();
+  await userEvent.click(screen.getByRole("button", { name: /open me/i }));
+  await flush();
+  expect(workspaceCache.selection.area).toBe("conversations");
+  expect(useAppStore.getState().activeSessionId).toBe(4);
 });

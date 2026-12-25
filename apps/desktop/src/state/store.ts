@@ -14,6 +14,8 @@ export type AppState = {
   /** A Settings page another screen asked to open, like Models from the start screen. */
   settingsPage: "general" | "agents" | "import" | "extensions" | "account" | "models" | "market" | "acp-market" | "mcp-market" | "mcp-installed" | "skills" | "accounts" | "status" | "limits" | "memory" | null;
   setupRequested: boolean;
+  /** A model is being downloaded; restarting the service would lose it. */
+  downloading: boolean;
   preferredAgent: string | null;
   openingImportedId: number | null;
   catalog: CatalogEntry[];
@@ -43,6 +45,7 @@ export const initialState = (): AppState => ({
   importedSession: null,
   settingsPage: null,
   setupRequested: false,
+  downloading: false,
   preferredAgent: null,
   openingImportedId: null,
   catalog: [],
@@ -155,6 +158,8 @@ export function applyNotification(state: AppState, notification: Notification): 
       }
       return { problems: { ...state.problems, [session_id]: [...listed, message] } };
     }
+    case "model_download":
+      return { downloading: notification.params.state === "progress" };
     default:
       return {};
   }

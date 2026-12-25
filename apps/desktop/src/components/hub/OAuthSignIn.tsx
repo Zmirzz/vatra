@@ -1,7 +1,10 @@
 import {useEffect, useRef, useState} from "react";
 import {openExternal} from "../../hub/openExternal";
 import {usePreferences} from "../../settings/preferences";
+import {useShell} from "../../hub/shellCopy";
 import {useClient} from "../../rpc/context";
+
+const GIVE_UP_AFTER_MS = 10 * 60_000;
 
 type ProviderState = {id: string; ready: boolean; email: boolean; calendar: boolean};
 
@@ -33,20 +36,28 @@ export function OAuthSignIn({purpose, name, onSaved}: {purpose: "email" | "calen
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  const shell = useShell();
   const alive = useRef(true);
+  // Each try has its own number, so one the person gave up on can't finish later and add an account.
+  const attempt = useRef(0);
 
   const load = () => { void rpc.call<ProviderState[]>("oauth.providers", {}).then(setProviders).catch(() => undefined); };
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, [rpc]);
 
   const begin = async (provider: string) => {
+    const mine = ++attempt.current;
+    const until = Date.now() + GIVE_UP_AFTER_MS;
+    const current = () => alive.current && attempt.current === mine;
     setMessage(null); setWaiting(true);
     try {
       const flow = await rpc.call<{flowId: string; url: string}>("oauth.start", {provider, purpose});
       await openExternal(flow.url);
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
-        if (!alive.current) return;
+        if (!current()) return;
+        if (Date.now() > until) { setMessage(shell.signInExpired); break; }
         const poll = await rpc.call<{state: string; address?: string; error?: string}>("oauth.poll", {flowId: flow.flowId});
+        if (!current()) return;
         if (poll.state === "pending") continue;
         if (poll.state === "failed") { setMessage(poll.error ?? c.failed); break; }
         const saved = await rpc.call<{address: string}>("oauth.finish", {flowId: flow.flowId, purpose, name: name.trim() || undefined});
@@ -54,9 +65,10 @@ export function OAuthSignIn({purpose, name, onSaved}: {purpose: "email" | "calen
         onSaved();
         break;
       }
-    } catch (caught) { if (alive.current) setMessage(caught instanceof Error && caught.message ? caught.message : c.failed); }
-    if (alive.current) setWaiting(false);
+    } catch (caught) { if (current()) setMessage(caught instanceof Error && caught.message ? caught.message : c.failed); }
+    if (current()) setWaiting(false);
   };
+  const stopWaiting = () => { attempt.current += 1; setWaiting(false); };
 
   const saveSetup = async () => {
     if (!setup) return;
@@ -79,7 +91,7 @@ export function OAuthSignIn({purpose, name, onSaved}: {purpose: "email" | "calen
           </button>
         ))}
       </div>
-      {waiting ? <p role="status" className="hub-meta">{c.waiting}</p> : null}
+      {waiting ? <p role="status" className="hub-meta">{c.waiting} <button type="button" className="link" onClick={stopWaiting}>{shell.stopWaiting}</button></p> : null}
       {message ? <p role="status" className="hub-meta">{message}</p> : null}
       {unavailable && !setup ? (
         <p role="status" className="hub-meta">{c.notReady(unavailable === "google" ? "Google" : "Microsoft")}{" "}

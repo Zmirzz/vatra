@@ -120,7 +120,7 @@ test("a failed start keeps the text and shows why", async () => {
 test("without agents it explains what to do", () => {
   useAppStore.setState({ agents: [], agentsLoaded: true });
   renderIt();
-  expect(screen.getByRole("button", { name: "Set up Vatra" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Choose an AI" })).toBeTruthy();
 });
 
 test("retrying after the turn failed to start reuses the session", async () => {

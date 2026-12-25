@@ -1,6 +1,9 @@
-import {Bell, Inbox as InboxIcon, Mail, MessagesSquare, PenLine, Search, Sparkles, Star, Tag, Tags, Users, Info} from "lucide-react";
-import {useCallback, useEffect, useState, type FormEvent} from "react";
+import {Bell, RefreshCw, Inbox as InboxIcon, Mail, MessagesSquare, PenLine, Search, Sparkles, Star, Tag, Tags, Users, Info} from "lucide-react";
+import {useCallback, useEffect, useRef, useState, type FormEvent} from "react";
+import {copy} from "../../copy";
 import {useHubCopy} from "../../hub/copy";
+import {useHubFocus} from "../../hub/focus";
+import {useShell} from "../../hub/shellCopy";
 import {initial, senderAddress, senderName, shortDate} from "../../hub/emailHtml";
 import {usePreferences} from "../../settings/preferences";
 import {Attachments, MailBody} from "./MailBody";
@@ -15,6 +18,7 @@ const CATEGORIES = ["all", "primary", "promotions", "social", "updates", "forums
 type Category = (typeof CATEGORIES)[number];
 const CATEGORY_ICON = {all: InboxIcon, primary: Mail, promotions: Tag, social: Users, updates: Info, forums: MessagesSquare};
 const categoryOf = (m: {category?: string}): Exclude<Category, "all"> => (CATEGORIES.includes(m.category as Category) && m.category !== "all" ? (m.category as Exclude<Category, "all">) : "primary");
+const REFRESH_EVERY_MS = 3 * 60_000;
 const FIXED_FOLDER = "INBOX";
 
 export function EmailPage({onOpenSettings}: {onOpenSettings: () => void}) {
@@ -23,16 +27,18 @@ export function EmailPage({onOpenSettings}: {onOpenSettings: () => void}) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [account, setAccount] = useState("");
   const [view, setView] = useState<View>("inbox");
+  const accountsVersion = useHubFocus((state) => state.accountsVersion);
+  const shell = useShell();
 
   useEffect(() => {
-    void rpc.call<Account[]>("email.accounts", {}).then((list) => { setAccounts(list); setAccount((current) => current || list[0]?.id || ""); }).catch(() => setAccounts([]));
-  }, [rpc]);
+    void rpc.call<Account[]>("email.accounts", {}).then((list) => { setAccounts(list); setAccount((current) => (list.some((item) => item.id === current) ? current : list[0]?.id ?? "")); }).catch(() => setAccounts((old) => old ?? []));
+  }, [rpc, accountsVersion]);
 
   if (accounts === null) return <div className="hub-page"><p role="status">{t.loading}</p></div>;
   if (accounts.length === 0) {
     return (
       <div className="hub-page">
-        <div className="hub-empty"><Mail size={28} aria-hidden="true" /><h2>{t.emailTitle}</h2><p>{t.needAccount}</p><button type="button" className="primary" onClick={onOpenSettings}>{t.openSettings}</button></div>
+        <div className="hub-empty"><Mail size={28} aria-hidden="true" /><h2>{t.emailTitle}</h2><p>{t.needAccount}</p><button type="button" className="primary" onClick={onOpenSettings}>{shell.email.connect}</button></div>
       </div>
     );
   }
@@ -64,6 +70,7 @@ function errorText(error: unknown, t: ReturnType<typeof useHubCopy>): string {
 
 function Inbox({account, onDraft}: {account: string; onDraft: () => void}) {
   const t = useHubCopy();
+  const shell = useShell();
   const rpc = useClient();
   const [messages, setMessages] = useState<MailHeader[] | null>(null);
   const [more, setMore] = useState<number | null>(null);
@@ -78,21 +85,37 @@ function Inbox({account, onDraft}: {account: string; onDraft: () => void}) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const language = usePreferences((state) => state.preferences.language);
 
+  // Answers for another account, or for an older request, never land in this list.
+  const listing = useRef(0);
+  const reading = useRef(0);
+  const paged = useRef(false);
   const load = useCallback(async (before?: number) => {
+    const mine = before ? listing.current : ++listing.current;
+    paged.current = before !== undefined;
     try {
       const page = await rpc.call<{messages: MailHeader[]; has_more: boolean; next_before: number | null}>("email.list", {account, folder: FIXED_FOLDER, limit: 30, before_uid: before});
+      if (listing.current !== mine) return;
       setMessages((old) => (before && old ? [...old, ...page.messages] : page.messages));
       setMore(page.has_more ? page.next_before : null);
       setError(null);
-    } catch (e) { setError(errorText(e, t)); setMessages((old) => old ?? []); }
+    } catch (e) { if (listing.current === mine) { setError(errorText(e, t)); setMessages((old) => old ?? []); } }
   }, [rpc, account, t]);
-  useEffect(() => { setMessages(null); setOpen(null); void load(); }, [load]);
+  useEffect(() => { reading.current += 1; setMessages(null); setOpen(null); void load(); }, [load]);
+  // New mail shows up on its own while the page is open.
+  useEffect(() => {
+    // Not while older pages are open: starting over would take them away.
+    const timer = setInterval(() => { if (!paged.current) void load(); }, REFRESH_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [load]);
 
   const patch = (key: string, change: Partial<MailHeader>) => setMessages((old) => old?.map((m) => (m.key === key ? {...m, ...change} : m)) ?? old);
   const read = async (header: MailHeader) => {
+    const mine = ++reading.current;
     setBusy("read"); setError(null);
     try {
-      setOpen(await rpc.call<MailMessage>("email.read", {account, folder: FIXED_FOLDER, uid: header.uid}));
+      const message = await rpc.call<MailMessage>("email.read", {account, folder: FIXED_FOLDER, uid: header.uid});
+      if (reading.current !== mine) return;
+      setOpen(message);
       // Opening a message reads it, as in any mail app.
       if (!header.seen) {
         patch(header.key, {seen: true});
@@ -156,6 +179,7 @@ function Inbox({account, onDraft}: {account: string; onDraft: () => void}) {
           <div className="email-find">
             <label><Search size={14} aria-hidden="true" /><input type="search" value={query} placeholder={t.searchMail} aria-label={t.searchMail} onChange={(e) => setQuery(e.target.value)} /></label>
             <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>{t.unreadOnly}</button>
+            <button type="button" className="icon" aria-label={shell.email.refresh} title={shell.email.refresh} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /></button>
             <button type="button" onClick={() => void sortAll()} disabled={busy !== null || !messages?.length}><Sparkles size={14} aria-hidden="true" />{busy === "triage" ? t.working : t.sortMail}</button>
           </div>
         </div>
@@ -230,12 +254,20 @@ function Reminder({account, uid, onDone}: {account: string; uid: number; onDone:
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const at = fromInput(date, time);
-    if (!project || !Number.isFinite(at)) { setMessage(t.saveError); return; }
-    try { await rpc.call("email.remind", {account, folder: FIXED_FOLDER, uid, project_id: Number(project), at}); setMessage(t.reminderSet); setTimeout(onDone, 900); } catch (e) { setMessage(errorText(e, t)); }
+    if (!Number.isFinite(at)) { setMessage(t.saveError); return; }
+    try {
+      // A reminder lives in a project, so the first one makes the first project.
+      let target = Number(project);
+      if (!target) {
+        const created = await rpc.call<{id: number; name: string; path: string | null}>("projects.create", {name: copy.defaultProject, path: null});
+        useAppStore.setState((state) => ({projects: [...state.projects, created]}));
+        target = created.id;
+      }
+      await rpc.call("email.remind", {account, folder: FIXED_FOLDER, uid, project_id: target, at}); setMessage(t.reminderSet); setTimeout(onDone, 900); } catch (e) { setMessage(errorText(e, t)); }
   };
   return (
     <form className="hub-form hub-inline" onSubmit={(e) => void submit(e)} aria-label={t.remindAt}>
-      <label>{t.project}<select value={project} onChange={(e) => setProject(e.target.value)}>{projects.length === 0 ? <option value="">{t.chooseProject}</option> : null}{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      {projects.length > 1 ? <label>{t.project}<select value={project} onChange={(e) => setProject(e.target.value)}>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label> : null}
       <label>{t.date}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       <label>{t.time}<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
       <button type="submit" className="primary">{t.remindMe}</button>
@@ -287,7 +319,7 @@ function Drafts({account}: {account: string}) {
             {d.state === "draft" || d.state === "failed" ? (
               <div className="hub-actions">
                 <button type="button" onClick={() => setEditing(d)}>{t.edit}</button>
-                <button type="button" onClick={() => void rpc.call("email.draft_delete", {id: d.id}).then(load)}>{t.delete}</button>
+                <button type="button" onClick={() => void rpc.call("email.draft_delete", {id: d.id}).then(load).catch((e: unknown) => setError(errorText(e, t)))}>{t.delete}</button>
                 <button type="button" className="primary" disabled={placeholder(d)} onClick={() => setConfirming(d)}>{t.sendDraft}</button>
               </div>
             ) : null}

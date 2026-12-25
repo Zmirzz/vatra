@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { agentLabel } from "../conversation/labels";
 import { copy } from "../copy";
 import { useClient } from "../rpc/context";
 import type {
   CheckStep, Estimate, HardwareReport, InstalledModel, LabelView, LlamaStatus, ModelDownloadNotice, RepoSummary, RepoView, Suggestion, Task,
 } from "../rpc/types";
 import { useAppStore } from "../state/store";
+import { showConversations } from "../workspace/openConversation";
 import { DependencyDialog } from "./DependencyDialog";
 import { ParityResults } from "./ParityResults";
 import { HuggingFaceToken } from "./HuggingFaceToken";
@@ -110,13 +112,23 @@ export function ModelsPage() {
     else setPending({ title: copy.models.costTitle, body: fill(copy.models.costBody, { host: view.agent }), run: go });
   };
 
-  const [tab, setTab] = useState<"all" | "recommended" | "browse" | "downloaded">("all");
   const useInChat = (agentName: string) => {
-    useAppStore.setState({ preferredAgent: agentName, activeSessionId: null, settingsPage: null });
+    void showConversations().then((ok) => { if (ok) useAppStore.setState({ preferredAgent: agentName, activeSessionId: null, importedSession: null, openingImportedId: null, settingsPage: null }); });
   };
 
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setSuggestions(null); setSuggestError(null);
+    client.call<Suggestion[]>("models.suggest", { task })
+      .then((list) => { if (live) setSuggestions(list ?? []); })
+      .catch((caught: Error) => { if (live) setSuggestError(caught.message); });
+    return () => { live = false; };
+  }, [client, task, attempt]);
+
   const gpu = hardware?.gpus.find((candidate) => !candidate.integrated);
-  return <section className="transfer-page models-page"><h3>{copy.models.tab}</h3>
+  return <section className="transfer-page models-page">
     {error ? <p role="alert">{error}</p> : null}
     {pending ? <div className="confirm" role="alertdialog" aria-label={pending.title ?? copy.models.download}>
       {pending.title ? <b>{pending.title}</b> : null}
@@ -127,33 +139,11 @@ export function ModelsPage() {
       </div>
     </div> : null}
 
-    <div className="model-hub-tabs" role="tablist">
-      <button type="button" role="tab" aria-selected={tab === "all"} className={tab === "all" ? "active" : ""} onClick={() => setTab("all")}>{copy.picker.all}</button>
-      <button type="button" role="tab" aria-selected={tab === "recommended"} className={tab === "recommended" ? "active" : ""} onClick={() => setTab("recommended")}>{copy.models.tabRecommended}</button>
-      <button type="button" role="tab" aria-selected={tab === "browse"} className={tab === "browse" ? "active" : ""} onClick={() => setTab("browse")}>{copy.models.tabBrowse}</button>
-      <button type="button" role="tab" aria-selected={tab === "downloaded"} className={tab === "downloaded" ? "active" : ""} onClick={() => setTab("downloaded")}>{copy.models.tabDownloaded} {installed.length > 0 ? `(${installed.length})` : ""}</button>
-    </div>
-
-    <section aria-label={copy.models.computer} className="computer-badge"><h4>{copy.models.computer}</h4>
-      {hardware ? <p>
-        {gpu ? `${gpu.name}: ${gib(gpu.free ?? gpu.total)} GB ${gpu.free != null ? copy.models.free : copy.models.total}` : copy.models.noGpu}
-        {` · ${copy.models.ram} ${gib(hardware.ram.available)} / ${gib(hardware.ram.total)} GB`}
-      </p> : <p role="status">…</p>}
-      {gpu?.source === "system" ? <p className="help">{copy.models.seenByWindows}</p> : null}
-      {llama ? llama.installed
-        ? <p className="help">{fill(copy.models.llamaFound, { build: llama.install.build ?? "?" })}: {llama.install.caps.fit ? copy.models.llamaFit : copy.models.llamaNoFit}</p>
-        : <div><p>{copy.models.llamaMissing}</p><pre>{llama.installCommand}</pre><button type="button" onClick={() => setInstalling(true)}>{copy.modelSetup.installLlama}</button></div> : null}
-      {hardware ? <details><summary>{copy.details}</summary>
-        <p className="help">{copy.models.cpu}: {hardware.cpu.name ?? "?"} ({hardware.cpu.cores ?? "?"} / {hardware.cpu.threads ?? "?"})</p>
-        {hardware.gpus.map((card) => <p className="help" key={card.name + card.backend}>{card.backend ?? copy.models.gpu}: {card.name}, {gib(card.total)} GB</p>)}
-        {hardware.diskFree != null ? <p className="help">{copy.models.disk}: {gib(hardware.diskFree)} GB</p> : null}
-      </details> : null}
-    </section>
+    {llama && !llama.installed ? <div className="models-missing"><p>{copy.models.llamaMissing}</p><button type="button" className="primary" onClick={() => setInstalling(true)}>{copy.modelSetup.installLlama}</button></div> : null}
 
     {download ? <p role="status" className="download-progress-banner">{fill(copy.models.downloading, { file: download.progress?.file ?? "" })} {download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : ""}
       <button type="button" onClick={() => void client.call("models.download_cancel", {})}>{copy.models.cancelDownload}</button></p> : null}
 
-    {(tab === "all" || tab === "downloaded") ? (
       <section aria-label={copy.models.yours}><h4>{copy.models.yours}</h4>
         {labels.length === 0 ? <p className="help">{copy.models.noneYet}</p> : null}
         {labels.map((view) => {
@@ -161,7 +151,7 @@ export function ModelsPage() {
           return <article className="extension-card model-card" key={view.agent}>
             <div className="model-card-header">
               <div className="model-title-row">
-                <b>{view.agent}</b>
+                <b>{agentLabel(view.agent).replace(/^local:/, "")}</b>
                 {model?.running ? <span className="tag running-tag">{copy.models.running}</span> : null}
               </div>
               <button type="button" className="primary use-chat-btn" onClick={() => useInChat(view.agent)}>{copy.models.useInChat}</button>
@@ -179,21 +169,20 @@ export function ModelsPage() {
                 useAppStore.setState({ agents: await client.call<string[]>("agents.list", {}) });
               }) })}>{copy.models.remove}</button> : null}
             </div>
-            <ParityResults agent={view.agent} />
+            <details><summary>{copy.models.tests}</summary><ParityResults agent={view.agent} /></details>
           </article>;
         })}
-        {agents.filter((agent) => !labels.some((view) => view.agent === agent)).map((agent) => <article className="extension-card model-card" key={agent}><b>{agent}</b><ParityResults agent={agent} engine={false} /></article>)}
+        {agents.filter((agent) => !labels.some((view) => view.agent === agent)).map((agent) => <article className="extension-card model-card" key={agent}><b>{agentLabel(agent)}</b><details><summary>{copy.models.tests}</summary><ParityResults agent={agent} engine={false} /></details></article>)}
       </section>
-    ) : null}
 
-    {(tab === "all" || tab === "recommended") ? (
       <section aria-label={copy.models.suggested}><h4>{copy.models.suggested}</h4>
         <div className="row">
           <label>{copy.models.task} <select value={task} onChange={(event) => { setTask(event.target.value as Task); setSuggestions(null); }}>
             {TASKS.map((name) => <option key={name} value={name}>{copy.models.tasks[name]}</option>)}
           </select></label>
-          <button type="button" disabled={busy !== null} onClick={() => void run("suggest", async () => setSuggestions(await client.call<Suggestion[]>("models.suggest", { task })))}>{copy.models.show}</button>
         </div>
+        {suggestions === null && !suggestError ? <p role="status">{copy.workspace.loading}</p> : null}
+        {suggestError ? <p role="alert">{suggestError} <button type="button" onClick={() => setAttempt((count) => count + 1)}>{copy.retry}</button></p> : null}
         {suggestions ? <p className="help">{copy.models.pickedBy}</p> : null}
         {suggestions?.map((item) => {
           const mine = download?.repo === item.repo && download?.variant === item.variant;
@@ -204,7 +193,7 @@ export function ModelsPage() {
                 <b>{item.family} · {item.variant} · {gib(item.size)} GB</b>
                 {getting ? (
                   <div className="download-inline">
-                    {mine && download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : copy.models.downloading}
+                    {mine && download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : fill(copy.models.downloading, { file: "" })}
                     <button type="button" onClick={() => void client.call("models.download_cancel", {})}>{copy.models.cancelDownload}</button>
                   </div>
                 ) : (
@@ -220,10 +209,9 @@ export function ModelsPage() {
           );
         })}
       </section>
-    ) : null}
 
-    {(tab === "all" || tab === "browse") ? (
-      <>
+    <details className="models-more">
+        <summary>{copy.models.moreModels}</summary>
         <section aria-label={copy.models.search}><h4>{copy.models.search}</h4>
           <HuggingFaceToken onChanged={setHasToken} />
           <form className="row" onSubmit={(event) => { event.preventDefault(); void run("search", async () => { setRepo(null); setResults(await client.call<RepoSummary[]>("models.search", { query })); }); }}>
@@ -245,7 +233,7 @@ export function ModelsPage() {
                 const getting = busy === repo.repo || mine;
                 return getting ? (
                   <div className="download-inline">
-                    {mine && download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : copy.models.downloading}
+                    {mine && download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : fill(copy.models.downloading, { file: "" })}
                     <button type="button" onClick={() => void client.call("models.download_cancel", {})}>{copy.models.cancelDownload}</button>
                   </div>
                 ) : (
@@ -269,8 +257,21 @@ export function ModelsPage() {
             <button type="submit" disabled={!path.trim() || busy !== null}>{copy.models.add}</button>
           </form>
         </section>
-      </>
-    ) : null}
+    </details>
+    <section aria-label={copy.models.computer} className="computer-badge"><h4>{copy.models.computer}</h4>
+      {hardware ? <p>
+        {gpu ? `${gpu.name}: ${gib(gpu.free ?? gpu.total)} GB ${gpu.free != null ? copy.models.free : copy.models.total}` : copy.models.noGpu}
+        {` · ${copy.models.ram} ${gib(hardware.ram.available)} / ${gib(hardware.ram.total)} GB`}
+      </p> : <p role="status">…</p>}
+      {gpu?.source === "system" ? <p className="help">{copy.models.seenByWindows}</p> : null}
+      {llama?.installed ? <p className="help">{fill(copy.models.llamaFound, { build: llama.install.build ?? "?" })}: {llama.install.caps.fit ? copy.models.llamaFit : copy.models.llamaNoFit}</p> : null}
+      {hardware ? <details><summary>{copy.details}</summary>
+        <p className="help">{copy.models.cpu}: {hardware.cpu.name ?? "?"} ({hardware.cpu.cores ?? "?"} / {hardware.cpu.threads ?? "?"})</p>
+        {hardware.gpus.map((card) => <p className="help" key={card.name + card.backend}>{card.backend ?? copy.models.gpu}: {card.name}, {gib(card.total)} GB</p>)}
+        {hardware.diskFree != null ? <p className="help">{copy.models.disk}: {gib(hardware.diskFree)} GB</p> : null}
+      </details> : null}
+    </section>
+
     {installing ? <DependencyDialog id="ggml.llamacpp" onClose={(done) => { setInstalling(false); if (done) client.call<LlamaStatus>("llama.status", {}).then(setLlama).catch((caught) => setError(caught.message)); }} /> : null}
   </section>;
 }

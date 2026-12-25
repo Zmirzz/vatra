@@ -2,6 +2,7 @@ import {Scale} from "lucide-react";
 import {agentLabel} from "../../conversation/labels";
 import {useCallback, useEffect, useState, type FormEvent} from "react";
 import {useHubCopy} from "../../hub/copy";
+import {carriedQuestion, clearQuestion} from "../../hub/focus";
 import type {CompareRun} from "../../hub/types";
 import {useClient} from "../../rpc/context";
 import {useAppStore} from "../../state/store";
@@ -10,7 +11,8 @@ export function ComparePage() {
   const t = useHubCopy();
   const rpc = useClient();
   const agents = useAppStore((s) => s.agents);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(carriedQuestion);
+  useEffect(clearQuestion, []);
   const [chosen, setChosen] = useState<string[]>([]);
   const [run, setRun] = useState<CompareRun | null>(null);
   const [history, setHistory] = useState<CompareRun[]>([]);

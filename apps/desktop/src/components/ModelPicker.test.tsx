@@ -6,6 +6,7 @@ import { FakeService, flush } from "../rpc/fake";
 import { setLanguage } from "../copy";
 import { initialState, useAppStore } from "../state/store";
 import { AddModelDialog } from "./AddModelDialog";
+import { RestartNotice } from "./AgentForm";
 import { MarketPage } from "./MarketPage";
 import { ModelPicker } from "./ModelPicker";
 
@@ -86,7 +87,26 @@ test("the list offers adding, and adding Claude is one click", async () => {
   await userEvent.click(within(dialog).getAllByRole("button", { name: "Add" })[0]);
   await flush();
   expect(service.calls("agents.save")).toEqual([{ kind: "claude", binary: "C:/claude.exe" }]);
-  expect(await screen.findByText(/Restart Vatra's service/)).toBeTruthy();
+  // Nothing is running, so the change is applied without asking the person to restart anything.
+  await waitFor(() => expect(service.calls("service.shutdown")).toEqual([{}]));
+});
+
+test("a research at work is not stopped without asking", async () => {
+  service.results["research.list"] = [{ id: 1, state: "reading" }];
+  ui(<RestartNotice runningTurns={0} onLater={() => undefined} />);
+  expect(await screen.findByRole("button", { name: "Restart now" })).toBeTruthy();
+  expect(service.calls("service.shutdown")).toEqual([]);
+});
+
+test("a hosted service can't be added without its key", async () => {
+  ui(<AddModelDialog onClose={() => undefined} />);
+  await userEvent.click(screen.getByRole("button", { name: /A service with a key/ }));
+  await flush();
+  await userEvent.clear(screen.getByLabelText("Model"));
+  await userEvent.type(screen.getByLabelText("Model"), "some/model");
+  expect((screen.getByRole("button", { name: "Add model" }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.type(screen.getByLabelText("Key"), "synthetic");
+  expect((screen.getByRole("button", { name: "Add model" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("a service with a key picks a model and keeps the address under Details", async () => {
@@ -143,7 +163,9 @@ test("the market adds a connection with one click and refreshes the list", async
   ui(<MarketPage />);
   expect(await screen.findByText("Up-to-date documentation for coding libraries.")).toBeTruthy();
   service.results["market.list"] = [listing("context7", "nothing", { connected: true }), listing("notion", "account")];
-  await userEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
+  // Tools for everyday work come before the ones for programmers.
+  expect(screen.getAllByRole("listitem").map((item) => item.querySelector("b")?.textContent)).toEqual(["Notion", "Context7"]);
+  await userEvent.click(screen.getAllByRole("button", { name: "Add" })[1]);
   await flush();
   expect(service.calls("market.install")).toEqual([{ id: "context7", token: undefined }]);
   expect(await screen.findByText("Added")).toBeTruthy();

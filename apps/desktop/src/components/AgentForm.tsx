@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { copy } from "../copy";
+import { useShell } from "../hub/shellCopy";
+import { useAppStore } from "../state/store";
 import { useClient } from "../rpc/context";
 import { usePreferences } from "../settings/preferences";
 import type { AgentForm as Form, AgentKind, DetectedAgents, Provider, ProviderModel, SaveResult } from "../rpc/types";
 
+const WORKING = ["planning", "searching", "reading", "writing"];
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, String(value)), text);
 
@@ -153,15 +156,49 @@ export function AgentForm({ onSaved, onCancel, kinds = ["model", "claude", "acp"
   </form>;
 }
 
-/** After a change: the service reads its agents again when it restarts. */
+/**
+ * After a change the service reads its assistants again when it starts. With nothing at work that happens on its own;
+ * otherwise the person decides, since it would stop what is running.
+ */
 export function RestartNotice({ runningTurns, onLater }: { runningTurns: number; onLater: () => void }) {
   const client = useClient();
+  const t = useShell();
+  const downloading = useAppStore((state) => state.downloading);
+  const [step, setStep] = useState<"checking" | "ask" | "applying" | "ready">(runningTurns ? "ask" : "checking");
+  const asked = useRef(false);
+  const apply = () => {
+    setStep("applying");
+    client.call("service.shutdown", {}).catch(() => undefined);
+  };
+  useEffect(() => {
+    if (runningTurns || asked.current) return;
+    asked.current = true;
+    if (downloading) { setStep("ask"); return; }
+    client.call<{ state: string }[]>("research.list", {})
+      .then((runs) => (Array.isArray(runs) && runs.some((run) => WORKING.includes(run.state)) ? setStep("ask") : apply()))
+      .catch(() => setStep("ask"));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The connection drops and comes back while the service starts again.
+  useEffect(() => {
+    if (step !== "applying") return;
+    let dropped = false;
+    return client.onStatus((status) => {
+      if (status !== "connected") dropped = true;
+      else if (dropped) setStep("ready");
+    });
+  }, [client, step]);
+
+  if (step !== "ask") {
+    return <div className="restart-notice" role="status">
+      <p>{step === "ready" ? t.restart.ready : t.restart.applying}</p>
+    </div>;
+  }
   return <div className="restart-notice" role="status">
     <b>{copy.agents.restartTitle}</b>
-    <p>{runningTurns ? fill(copy.agents.restartBusy, { count: runningTurns }) : copy.agents.restartBody}</p>
+    <p>{runningTurns ? fill(copy.agents.restartBusy, { count: runningTurns }) : t.restart.busy}</p>
     <div className="dialog-actions">
       <button type="button" onClick={onLater}>{copy.agents.later}</button>
-      <button type="button" className="primary" onClick={() => { client.call("service.shutdown", {}).catch(() => undefined); onLater(); }}>{copy.agents.restart}</button>
+      <button type="button" className="primary" onClick={apply}>{copy.agents.restart}</button>
     </div>
   </div>;
 }

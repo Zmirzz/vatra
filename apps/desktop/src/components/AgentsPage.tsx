@@ -34,7 +34,6 @@ export function AgentsPage() {
   const summaryChoices = [...agents.filter((agent) => agent.kind === "model").map((agent) => agent.name), ...localAgents];
 
   return <section className="transfer-page agents-page">
-    <h3>{copy.agents.tab}</h3>
     <p className="help">{copy.agents.intro}</p>
     {error ? <p role="alert">{error}</p> : null}
     {restart ? <RestartNotice runningTurns={restart.runningTurns} onLater={() => setRestart(null)} /> : null}

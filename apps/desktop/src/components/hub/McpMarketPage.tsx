@@ -60,7 +60,6 @@ export function McpMarketPage({onManage}: {onManage?: () => void}) {
   return (
     <section className="mcp-market">
       <header className="mcp-market-head">
-        <h3>{t.title}</h3>
         <p className="help">{t.intro}</p>
       </header>
       <div className="mcp-market-tools">
@@ -137,6 +136,7 @@ function InstallSheet({entry, alreadyInstalled, onClose, onInstalled, onManage}:
   const [step, setStep] = useState("");
   const [message, setMessage] = useState("");
   const [needsLogin, setNeedsLogin] = useState<number | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const names = useMemo(() => requiredValues(document), [document]);
 
   useEffect(() => {
@@ -145,7 +145,7 @@ function InstallSheet({entry, alreadyInstalled, onClose, onInstalled, onManage}:
       .then((result) => { if (live) { setDocument(result.document); setPhase("review"); } })
       .catch((caught: Error) => { if (live) { setMessage(t.failed(caught.message)); setPhase("error"); } });
     return () => { live = false; };
-  }, [client, entry, alias, plan.method, plan.index, t]);
+  }, [client, entry, alias, plan.method, plan.index, t, attempt]);
 
   const install = async () => {
     setPhase("working"); setMessage("");
@@ -224,7 +224,7 @@ function InstallSheet({entry, alreadyInstalled, onClose, onInstalled, onManage}:
             <div className="hub-actions">
               {needsLogin !== null ? <button type="button" className="primary" onClick={() => void client.call("mcp.login_installed", {id: needsLogin}).then(() => setMessage(t.signInStarted)).catch((c: Error) => setMessage(t.failed(c.message)))}>{t.signIn}</button> : null}
               {phase === "done" && onManage ? <button type="button" onClick={() => { onClose(); onManage(); }}>{t.manage}</button> : null}
-              {phase === "error" ? <button type="button" onClick={() => setPhase("review")}>{t.retry}</button> : null}
+              {phase === "error" ? <button type="button" onClick={() => { if (document) setPhase("review"); else { setMessage(""); setPhase("loading"); setAttempt((count) => count + 1); } }}>{t.retry}</button> : null}
               <button type="button" className={needsLogin === null && phase === "done" ? "primary" : undefined} onClick={onClose}>{t.done}</button>
             </div>
           </>

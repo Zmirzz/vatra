@@ -6,6 +6,7 @@ import { useClient } from "../rpc/context";
 import type { DetectedAgents, Provider, ProviderModel, SaveResult } from "../rpc/types";
 import { useAppStore } from "../state/store";
 import { AgentForm, RestartNotice } from "./AgentForm";
+import { ProviderIcon } from "./ProviderIcon";
 
 type Step = "choose" | "account" | "key" | "done";
 
@@ -20,37 +21,17 @@ function Card({ icon, title, help, onClick }: { icon: ReactNode; title: string; 
 
 /** The way to add a model or an account from the model list: one choice, then only what that choice needs. */
 export function AddModelDialog({ onClose }: { onClose: () => void }) {
-  const client = useClient();
-  const agents = useAppStore((state) => state.agents);
   const [step, setStep] = useState<Step>("choose");
-  const [detected, setDetected] = useState<DetectedAgents | null>(null);
   const [result, setResult] = useState<SaveResult | null>(null);
-  const [busy, setBusy] = useState<"claude" | "chatgpt" | "key" | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  useEffect(() => {
-    let live = true;
-    client.call<DetectedAgents>("agents.detect", {}).then((found) => { if (live) setDetected(found); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [client]);
 
   const open = (page: "models" | "import") => { useAppStore.setState({ settingsPage: page }); onClose(); };
-  const saved = (saved: SaveResult) => { setResult(saved); setStep("done"); setBusy(null); };
-  const save = async (form: object, which: "claude" | "chatgpt") => {
-    setBusy(which); setError(null);
-    try { saved(await client.call<SaveResult>("agents.save", form)); }
-    catch (caught) { setError((caught as Error).message); setBusy(null); }
-  };
-
-  const claudeReady = Boolean(detected?.claude);
-  const chatgptReady = Boolean(detected?.node && detected.acpScripts.length);
-  const claudeAdded = agents.includes("claude");
-  const chatgptAdded = agents.includes("codex");
+  const saved = (saved: SaveResult) => { setResult(saved); setStep("done"); };
 
   return (
     <div className="dialog-backdrop">
@@ -69,29 +50,7 @@ export function AddModelDialog({ onClose }: { onClose: () => void }) {
           </>
         ) : null}
 
-        {step === "account" ? (
-          <>
-            <ul className="account-list">
-              <li>
-                <div><b>{copy.add.claudeName}</b><small>{claudeReady ? copy.add.claudeReady : copy.add.claudeMissing}</small></div>
-                <button type="button" className="primary" disabled={!claudeReady || claudeAdded || busy !== null} onClick={() => detected?.claude && void save({ kind: "claude", binary: detected.claude }, "claude")}>
-                  {claudeAdded ? copy.add.alreadyAdded : busy === "claude" ? copy.add.adding : copy.add.useAccount}
-                </button>
-              </li>
-              <li>
-                <div><b>{copy.add.chatgptName}</b><small>{chatgptReady ? copy.add.chatgptReady : copy.add.chatgptMissing}</small></div>
-                <button type="button" className="primary" disabled={!chatgptReady || chatgptAdded || busy !== null} onClick={() => detected?.node && void save({ kind: "acp", name: "codex", node: detected.node, script: detected.acpScripts[0][1], subscription: true, managedAccount: false, codexBinary: null }, "chatgpt")}>
-                  {chatgptAdded ? copy.add.alreadyAdded : busy === "chatgpt" ? copy.add.adding : copy.add.useAccount}
-                </button>
-              </li>
-            </ul>
-            {error ? <p role="alert">{error}</p> : null}
-            <details>
-              <summary>{copy.add.moreOptions}</summary>
-              <AgentForm kinds={["claude", "acp"]} onSaved={saved} />
-            </details>
-          </>
-        ) : null}
+        {step === "account" ? <AccountChoices onSaved={saved} /> : null}
 
         {step === "key" ? <KeyServiceForm onSaved={saved} /> : null}
 
@@ -103,7 +62,7 @@ export function AddModelDialog({ onClose }: { onClose: () => void }) {
         ) : null}
 
         <div className="dialog-actions">
-          {step === "account" || step === "key" ? <button type="button" className="quiet" onClick={() => { setStep("choose"); setError(null); }}>{copy.add.back}</button> : null}
+          {step === "account" || step === "key" ? <button type="button" className="quiet" onClick={() => setStep("choose")}>{copy.add.back}</button> : null}
           <button type="button" className="quiet" onClick={onClose}>{copy.add.close}</button>
         </div>
       </div>
@@ -111,8 +70,57 @@ export function AddModelDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The Claude and ChatGPT accounts already signed in on this computer, one press each. */
+export function AccountChoices({ onSaved }: { onSaved: (result: SaveResult) => void }) {
+  const client = useClient();
+  const agents = useAppStore((state) => state.agents);
+  const [detected, setDetected] = useState<DetectedAgents | null>(null);
+  const [busy, setBusy] = useState<"claude" | "chatgpt" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    client.call<DetectedAgents>("agents.detect", {}).then((found) => { if (live) setDetected(found); }).catch((caught: Error) => { if (live) setError(caught.message); });
+    return () => { live = false; };
+  }, [client]);
+  const save = async (form: object, which: "claude" | "chatgpt") => {
+    setBusy(which); setError(null);
+    try { onSaved(await client.call<SaveResult>("agents.save", form)); }
+    catch (caught) { setError((caught as Error).message); }
+    finally { setBusy(null); }
+  };
+  const claudeReady = Boolean(detected?.claude);
+  const chatgptReady = Boolean(detected?.node && detected.acpScripts.length);
+  const claudeAdded = agents.includes("claude");
+  const chatgptAdded = agents.includes("codex");
+  return (
+    <>
+      <ul className="account-list">
+        <li>
+          <ProviderIcon provider="claude" size={24} />
+          <div><b>{copy.add.claudeName}</b><small>{claudeReady ? copy.add.claudeReady : copy.add.claudeMissing}</small></div>
+          <button type="button" className="primary" disabled={!claudeReady || claudeAdded || busy !== null} onClick={() => detected?.claude && void save({ kind: "claude", binary: detected.claude }, "claude")}>
+            {claudeAdded ? copy.add.alreadyAdded : busy === "claude" ? copy.add.adding : copy.add.useAccount}
+          </button>
+        </li>
+        <li>
+          <ProviderIcon provider="chatgpt" size={24} />
+          <div><b>{copy.add.chatgptName}</b><small>{chatgptReady ? copy.add.chatgptReady : copy.add.chatgptMissing}</small></div>
+          <button type="button" className="primary" disabled={!chatgptReady || chatgptAdded || busy !== null} onClick={() => detected?.node && void save({ kind: "acp", name: "codex", node: detected.node, script: detected.acpScripts[0][1], subscription: true, managedAccount: false, codexBinary: null }, "chatgpt")}>
+            {chatgptAdded ? copy.add.alreadyAdded : busy === "chatgpt" ? copy.add.adding : copy.add.useAccount}
+          </button>
+        </li>
+      </ul>
+      {error ? <p role="alert">{error}</p> : null}
+      <details>
+        <summary>{copy.add.moreOptions}</summary>
+        <AgentForm kinds={["claude", "acp"]} onSaved={onSaved} />
+      </details>
+    </>
+  );
+}
+
 /** A service with a key: the service, the key, and a model already picked. The address and name wait under Details. */
-function KeyServiceForm({ onSaved }: { onSaved: (result: SaveResult) => void }) {
+export function KeyServiceForm({ onSaved }: { onSaved: (result: SaveResult) => void }) {
   const client = useClient();
   const [providers, setProviders] = useState<Provider[]>([]);
   const [provider, setProvider] = useState("openrouter");
@@ -126,7 +134,7 @@ function KeyServiceForm({ onSaved }: { onSaved: (result: SaveResult) => void }) 
 
   useEffect(() => {
     let live = true;
-    client.call<Provider[]>("agents.providers", {}).then((list) => { if (live) setProviders(list); }).catch(() => undefined);
+    client.call<Provider[]>("agents.providers", {}).then((list) => { if (live) setProviders(list); }).catch((caught: Error) => { if (live) setError(caught.message); });
     return () => { live = false; };
   }, [client]);
   const chosen = providers.find((candidate) => candidate.id === provider);
@@ -157,7 +165,9 @@ function KeyServiceForm({ onSaved }: { onSaved: (result: SaveResult) => void }) 
   }, [client, copilot, key]);
 
   const needsAddress = Boolean(chosen && !chosen.baseUrl && chosen.driver !== "anthropic");
-  const ready = Boolean(model.trim() && (!needsAddress || baseUrl.trim()) && (!copilot || key));
+  // A hosted service refuses every request without a key, so the model would only fail at the first message.
+  const needsKey = copilot || Boolean(chosen?.keyUrl);
+  const ready = Boolean(model.trim() && (!needsAddress || baseUrl.trim()) && (!needsKey || key.trim()));
   const submit = async () => {
     setBusy(true); setError(null);
     try {
@@ -182,7 +192,7 @@ function KeyServiceForm({ onSaved }: { onSaved: (result: SaveResult) => void }) 
         <datalist id="add-provider-models">{models.slice(0, 400).map((item) => <option key={item.id} value={item.id}>{item.free ? `${item.name} (${copy.picker.tagFree})` : item.name}</option>)}</datalist>
         {models.length ? <small>{copy.add.modelHelp}</small> : null}
       </label>
-      <details>
+      <details open={needsAddress || undefined}>
         <summary>{copy.add.details}</summary>
         {needsAddress ? <label>{copy.add.address}<input value={baseUrl} placeholder="https://…/v1" onChange={(event) => setBaseUrl(event.target.value)} /><small>{copy.add.addressHelp}</small></label> : null}
         <label>{copy.add.name}<input value={name} placeholder={provider} onChange={(event) => setName(event.target.value)} /><small>{copy.add.nameHelp}</small></label>

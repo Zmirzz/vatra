@@ -1,12 +1,15 @@
 import {ChevronLeft, ChevronRight, Download, Plus, RefreshCw, Upload} from "lucide-react";
 import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from "react";
 import {useHubCopy} from "../../hub/copy";
-import {DAY, formatDay, formatTime, fromInput, monthGrid, startOfLocalDay, toInputDate, toInputTime} from "../../hub/time";
+import {useHubFocus} from "../../hub/focus";
+import {useShell} from "../../hub/shellCopy";
+import {addLocalDays, formatDay, formatTime, fromInput, monthGrid, startOfLocalDay, toInputDate, toInputTime} from "../../hub/time";
 import type {Account, CalendarEvent, Occurrence} from "../../hub/types";
 import {useRefresh} from "../../hub/useRefresh";
 import {useClient} from "../../rpc/context";
 import {usePreferences} from "../../settings/preferences";
 
+const SYNC_EVERY_MS = 15 * 60_000;
 const RULES: Record<string, string> = {daily: "FREQ=DAILY", weekly: "FREQ=WEEKLY", monthly: "FREQ=MONTHLY", yearly: "FREQ=YEARLY"};
 
 export function CalendarPage() {
@@ -25,20 +28,41 @@ export function CalendarPage() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const cells = useMemo(() => monthGrid(cursor.year, cursor.month), [cursor]);
+  const asked = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++asked.current;
     try {
-      setOccurrences(await rpc.call<Occurrence[]>("calendar.list", {from: cells[0], to: cells[41] + DAY}));
-      setError(null);
-    } catch { setError(t.loadError); }
+      const found = await rpc.call<Occurrence[]>("calendar.list", {from: cells[0], to: addLocalDays(cells[41], 1)});
+      // Going quickly through the months, a slow answer for an earlier one is dropped.
+      if (asked.current === mine) setOccurrences(found ?? []);
+    } catch { if (asked.current === mine) setError(t.loadError); }
   }, [rpc, cells, t]);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { void rpc.call<Account[]>("calendar.accounts", {}).then(setAccounts).catch(() => undefined); }, [rpc]);
+  const reload = useRef(load);
+  reload.current = load;
+  useEffect(() => { setError(null); void load(); }, [load]);
+  const accountsVersion = useHubFocus((state) => state.accountsVersion);
+  // Opening the page brings the calendars up to date, and so does connecting one; nobody has to press Sync first.
+  useEffect(() => {
+    let live = true;
+    const refresh = async () => {
+      const list = (await rpc.call<Account[]>("calendar.accounts", {})) ?? [];
+      if (!live) return;
+      setAccounts(list);
+      for (const account of list) {
+        try { await rpc.call("calendar.sync", {id: account.id}); } catch (e) { if (live) setError(`${account.name}: ${e instanceof Error ? e.message : t.loadError}`); }
+      }
+      if (live && list.length) await reload.current();
+    };
+    void refresh().catch(() => undefined);
+    const timer = setInterval(() => void refresh().catch(() => undefined), SYNC_EVERY_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [rpc, accountsVersion, t]);
   useRefresh(rpc, ["calendar_changed"], () => void load());
 
   const byDay = useMemo(() => {
     const map = new Map<number, Occurrence[]>();
     for (const o of occurrences) {
-      for (let day = startOfLocalDay(o.starts_at); day <= startOfLocalDay(Math.max(o.starts_at, o.ends_at - (o.all_day ? 1 : 0))); day += DAY) {
+      for (let day = startOfLocalDay(o.starts_at); day <= startOfLocalDay(Math.max(o.starts_at, o.ends_at - (o.all_day ? 1 : 0))); day = addLocalDays(day, 1)) {
         if (day < cells[0] || day > cells[41]) continue;
         map.set(day, [...(map.get(day) ?? []), o]);
       }
@@ -83,7 +107,7 @@ export function CalendarPage() {
           <button type="button" onClick={() => fileInput.current?.click()}><Upload size={14} aria-hidden="true" />{t.importIcs}</button>
           <input ref={fileInput} type="file" accept=".ics,text/calendar" hidden aria-label={t.importIcs} onChange={(e) => { void importIcs(e.target.files?.[0]); e.target.value = ""; }} />
           <button type="button" onClick={() => void exportIcs()}><Download size={14} aria-hidden="true" />{t.exportIcs}</button>
-          <button type="button" className="primary" onClick={() => setEditing({starts_at: selected + 9 * 3600, ends_at: selected + 10 * 3600, calendar: "local"})}><Plus size={15} aria-hidden="true" />{t.newEvent}</button>
+          <button type="button" className="primary" onClick={() => setEditing({starts_at: fromInput(toInputDate(selected), "09:00"), ends_at: fromInput(toInputDate(selected), "10:00"), calendar: "local"})}><Plus size={15} aria-hidden="true" />{t.newEvent}</button>
         </div>
       </header>
       {error ? <p role="alert" className="hub-error">{error}</p> : null}
@@ -134,6 +158,7 @@ export function CalendarPage() {
 
 function EventForm({initial, accounts, onCancel, onSaved}: {initial: Partial<CalendarEvent>; accounts: Account[]; onCancel: () => void; onSaved: () => void}) {
   const t = useHubCopy();
+  const shell = useShell();
   const rpc = useClient();
   const start = initial.starts_at ?? Math.floor(Date.now() / 1000);
   const end = initial.ends_at ?? start + 3600;
@@ -141,7 +166,7 @@ function EventForm({initial, accounts, onCancel, onSaved}: {initial: Partial<Cal
   const [allDay, setAllDay] = useState(initial.all_day ?? false);
   const [startDate, setStartDate] = useState(toInputDate(start));
   const [startTime, setStartTime] = useState(toInputTime(start));
-  const [endDate, setEndDate] = useState(toInputDate(allDay ? end - DAY : end));
+  const [endDate, setEndDate] = useState(toInputDate(allDay ? addLocalDays(end, -1) : end));
   const [endTime, setEndTime] = useState(toInputTime(end));
   const [place, setPlace] = useState(initial.location ?? "");
   const [notes, setNotes] = useState(initial.notes ?? "");
@@ -154,8 +179,9 @@ function EventForm({initial, accounts, onCancel, onSaved}: {initial: Partial<Cal
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const starts = allDay ? fromInput(startDate, "00:00") : fromInput(startDate, startTime);
-    const ends = allDay ? fromInput(endDate, "00:00") + DAY : fromInput(endDate, endTime);
-    if (!title.trim() || !Number.isFinite(starts) || !Number.isFinite(ends) || ends < starts) { setProblem(t.saveError); return; }
+    const ends = allDay ? addLocalDays(fromInput(endDate, "00:00"), 1) : fromInput(endDate, endTime);
+    if (!title.trim()) { setProblem(shell.needTitle); return; }
+    if (!Number.isFinite(starts) || !Number.isFinite(ends) || ends < starts) { setProblem(shell.dateOrder); return; }
     setBusy(true);
     try {
       await rpc.call("calendar.save", {
@@ -176,7 +202,7 @@ function EventForm({initial, accounts, onCancel, onSaved}: {initial: Partial<Cal
       <label>{t.eventTitle}<input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required /></label>
       <label className="hub-check"><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />{t.allDay}</label>
       <div className="hub-row">
-        <label>{t.eventStart}<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
+        <label>{t.eventStart}<input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); if (endDate < e.target.value) setEndDate(e.target.value); }} /></label>
         {allDay ? null : <label>{t.time}<input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></label>}
       </div>
       <div className="hub-row">

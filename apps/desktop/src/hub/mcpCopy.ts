@@ -2,7 +2,7 @@ import {usePreferences} from "../settings/preferences";
 
 const en = {
   title: "Tools for your agents",
-  intro: "Pick a tool and press Install. Vatra sets it up and turns it on. You can turn it off or remove it later under Installed MCP servers.",
+  intro: "Pick a tool and press Install. Vatra sets it up and turns it on. You can turn it off or remove it later under Installed.",
   search: "Search tools", searchPlaceholder: "What do you want your agent to do? For example: GitHub, files, calendar…",
   results: (n: number) => `${n} tools`, onlyReady: "Only tools Vatra can install in one step", loading: "Loading tools…", none: "Nothing found. Try another word.",
   loadMore: "Show more", loadError: "The list couldn't be loaded. Check your internet connection.", retry: "Try again",
@@ -20,7 +20,7 @@ const en = {
   preparing: "Preparing…", saving: "Installing…", approving: "Approving…", enabling: "Turning on…", testing: "Checking that it works…",
   ready: (n: number) => (n === 1 ? "Ready. It offers 1 action." : `Ready. It offers ${n} actions.`), readyNoTools: "Ready.",
   signInNeeded: "Installed. Sign in to finish.", signIn: "Sign in", signInStarted: "A sign-in page opened in your browser.",
-  testFailed: (why: string) => `Installed and turned on, but it didn't answer: ${why}`, fixLater: "You can check it under Installed MCP servers.",
+  testFailed: (why: string) => `Installed and turned on, but it didn't answer: ${why}`, fixLater: "You can check it under Installed.",
   failed: (why: string) => `The install didn't finish: ${why}`, done: "Done", missing: "Fill in every field to continue.",
   already: "Already installed. Installing again replaces it.",
 };
@@ -29,7 +29,7 @@ export type McpCopy = typeof en;
 
 const ro: McpCopy = {
   title: "Unelte pentru agenții tăi",
-  intro: "Alege o unealtă și apasă Instalează. Vatra o pregătește și o pornește. O poți opri sau elimina oricând din Servere MCP instalate.",
+  intro: "Alege o unealtă și apasă Instalează. Vatra o pregătește și o pornește. O poți opri sau elimina oricând din Instalate.",
   search: "Caută unelte", searchPlaceholder: "Ce vrei să facă agentul? De exemplu: GitHub, fișiere, calendar…",
   results: (n: number) => `${n} unelte`, onlyReady: "Doar uneltele pe care Vatra le instalează dintr-un pas", loading: "Se încarcă uneltele…", none: "Nu s-a găsit nimic. Încearcă alt cuvânt.",
   loadMore: "Arată mai multe", loadError: "Lista nu s-a putut încărca. Verifică conexiunea la internet.", retry: "Încearcă din nou",
@@ -46,7 +46,7 @@ const ro: McpCopy = {
   preparing: "Se pregătește…", saving: "Se instalează…", approving: "Se aprobă…", enabling: "Se pornește…", testing: "Se verifică dacă merge…",
   ready: (n: number) => (n === 1 ? "Gata. Oferă o acțiune." : `Gata. Oferă ${n} acțiuni.`), readyNoTools: "Gata.",
   signInNeeded: "Instalat. Autentifică-te ca să termini.", signIn: "Autentifică-te", signInStarted: "S-a deschis o pagină de autentificare în browser.",
-  testFailed: (why: string) => `Instalat și pornit, dar nu a răspuns: ${why}`, fixLater: "Îl poți verifica în Servere MCP instalate.",
+  testFailed: (why: string) => `Instalat și pornit, dar nu a răspuns: ${why}`, fixLater: "Îl poți verifica în Instalate.",
   failed: (why: string) => `Instalarea nu s-a terminat: ${why}`, done: "Gata", missing: "Completează toate câmpurile ca să continui.",
   already: "Deja instalat. Dacă instalezi din nou, îl înlocuiești.",
 };

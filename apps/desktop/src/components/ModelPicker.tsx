@@ -119,6 +119,7 @@ export function ModelPicker({ value, onSelect, options = {}, onOptionsChange, pr
   }), [agents, views, catalogues]);
 
   const groupName = (group: GroupId): string => {
+    if (group === "service:custom") return copy.picker.groups.other;
     if (group.startsWith("service:")) return providers.find((item) => item.id === group.slice(8))?.name ?? group.slice(8);
     if (group.startsWith("agent:")) return agentLabel(group.slice(6));
     return copy.picker.groups[group as "claude" | "chatgpt" | "local" | "other"];
@@ -229,7 +230,7 @@ export function ModelPicker({ value, onSelect, options = {}, onOptionsChange, pr
           {pending.length || effortLoading ? <p role="status" className="help picker-status">{copy.picker.loading}</p> : null}
           {errors[value] ? <p role="alert" className="help picker-status">{errors[value]}</p> : null}
           {onOptionsChange ? <div className="picker-settings">
-            <button type="button" className="quiet" onClick={() => { setPicked({}); onOptionsChange({}); }}>{copy.picker.defaults}</button>
+            {picked.model || picked.effort ? <button type="button" className="quiet" onClick={() => { setPicked({}); onOptionsChange({}); }}>{copy.picker.defaults}</button> : null}
             {levels.length ? <label className="picker-efforts"><span>{copy.picker.effort}</span>
               <select value={picked.effort ?? ""} onChange={(event) => {
                 const next = event.target.value ? { ...picked, effort: event.target.value } : picked.model ? { model: picked.model } : {};

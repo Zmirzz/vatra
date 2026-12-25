@@ -1,9 +1,10 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
-import {render, screen, waitFor, within} from "@testing-library/react";
+import {act, render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {FakeService} from "../../rpc/fake";
 import {ClientProvider} from "../../rpc/context";
 import {initialState, useAppStore} from "../../state/store";
+import {accountsChanged} from "../../hub/focus";
 import {AccountsPage} from "./AccountsPage";
 import {CalendarPage} from "./CalendarPage";
 import {ComparePage} from "./ComparePage";
@@ -84,7 +85,7 @@ describe("email", () => {
     fake.results["email.accounts"] = [];
     let opened = 0;
     view(fake, <EmailPage onOpenSettings={() => { opened += 1; }} />);
-    await userEvent.click(await screen.findByRole("button", {name: "Open account settings"}));
+    await userEvent.click(await screen.findByRole("button", {name: "Connect my email"}));
     expect(opened).toBe(1);
   });
 
@@ -331,5 +332,56 @@ describe("signing in with Google or Microsoft", () => {
     await userEvent.type(screen.getByLabelText("Client ID"), "abc.apps.googleusercontent.com");
     await userEvent.click(screen.getByRole("button", {name: "Save the ID"}));
     await waitFor(() => expect(fake.calls("oauth.configure")).toHaveLength(1));
+  });
+});
+
+describe("things that used to lose work or stay stale", () => {
+  it("keeps the scheduled task form and its text when saving fails", async () => {
+    const fake = setup();
+    fake.results["schedule.list"] = {tasks: [], runs: []};
+    fake.failures["schedule.save"] = {code: 1000, message: "the disk is full"};
+    view(fake, <SchedulePage />);
+    await userEvent.click(screen.getByRole("button", {name: "New scheduled task"}));
+    await userEvent.type(screen.getByLabelText(/^Name$/), "Seara");
+    await userEvent.type(screen.getByLabelText(/What should the agent do/), "Rezuma ziua");
+    await userEvent.click(screen.getByRole("button", {name: "Save"}));
+    expect((await screen.findByRole("alert")).textContent).toContain("disk is full");
+    expect((screen.getByLabelText(/^Name$/) as HTMLInputElement).value).toBe("Seara");
+  });
+
+  it("fills in the servers of a known mail service and tries the account once saved", async () => {
+    const fake = setup();
+    fake.results["connectors.list"] = [];
+    fake.results["connectors.save"] = {id: "e1"};
+    view(fake, <AccountsPage />);
+    await userEvent.click(await screen.findByRole("button", {name: /^Email/}));
+    await userEvent.type(screen.getByLabelText("Email address"), "ana@gmail.com");
+    await userEvent.click(screen.getByRole("button", {name: "Save"}));
+    expect(screen.getByRole("alert").textContent).toBe("Fill in: Password");
+    await userEvent.type(screen.getByLabelText("Password"), "synthetic");
+    await userEvent.click(screen.getByRole("button", {name: "Save"}));
+    await waitFor(() => expect(fake.calls("connectors.check")).toEqual([{id: "e1"}]));
+    expect(fake.calls("connectors.save")[0]).toMatchObject({kind: "email", settings: {address: "ana@gmail.com", imap_host: "imap.gmail.com", smtp_host: "smtp.gmail.com", smtp_port: 465}});
+  });
+
+  it("an open email page notices an account that was just connected", async () => {
+    const fake = setup();
+    fake.results["email.accounts"] = [];
+    view(fake, <EmailPage onOpenSettings={() => undefined} />);
+    expect(await screen.findByRole("button", {name: "Connect my email"})).toBeTruthy();
+    fake.results["email.accounts"] = [{id: "e1", name: "Personal", address: "eu@x.ro"}];
+    fake.results["email.list"] = {messages: [], has_more: false, next_before: null};
+    act(() => accountsChanged());
+    expect(await screen.findByText("No messages.")).toBeTruthy();
+  });
+
+  it("opening the calendar brings in the events of a connected account", async () => {
+    const fake = setup();
+    fake.results["calendar.list"] = [];
+    fake.results["calendar.accounts"] = [{id: "c1", name: "Personal"}];
+    fake.results["calendar.sync"] = {events: 2};
+    view(fake, <CalendarPage />);
+    await waitFor(() => expect(fake.calls("calendar.sync")).toEqual([{id: "c1"}]));
+    await waitFor(() => expect(fake.calls("calendar.list").length).toBeGreaterThan(1));
   });
 });

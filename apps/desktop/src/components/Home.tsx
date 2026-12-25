@@ -1,6 +1,10 @@
-import { Folder, ShieldCheck } from "lucide-react";
+import { Folder, Scale, Search, ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { copy } from "../copy";
+import { useHubFocus } from "../hub/focus";
+import { useShell } from "../hub/shellCopy";
+import { navigateWorkspace, workspaceCache } from "../workspace/store";
+import { StitchBand } from "./StitchBand";
 import { useClient } from "../rpc/context";
 import type { PermissionMode, Project, TurnOptions } from "../rpc/types";
 import { openSession, refreshSessions, useAppStore } from "../state/store";
@@ -65,6 +69,7 @@ function NewProjectDialog({ onCreated, onCancel }: { onCreated: (project: Projec
 }
 
 export function Home() {
+  const t = useShell();
   const client = useClient();
   const agents = useAppStore((state) => state.agents);
   const subscriptionAgents = useAppStore((state)=>state.subscriptionAgents);
@@ -97,11 +102,15 @@ export function Home() {
   if (agents.length === 0) {
     return (
       <div className="home">
-        <Mark size={36} />
-        <h1>{copy.noAgentsTitle}</h1>
-        <p className="help">{copy.noAgentsBody}</p>
-        <button type="button" onClick={() => useAppStore.setState({ setupRequested: true })}>{copy.setUp}</button>
-        <button type="button" className="primary" onClick={() => useAppStore.setState({ settingsPage: "models" })}>{copy.findLocalModel}</button>
+        <StitchBand />
+        <div className="home-main">
+          <h1>{copy.noAgentsTitle}</h1>
+          <p className="help">{copy.noAgentsBody}</p>
+          <div className="home-setup">
+            <button type="button" className="primary" onClick={() => useAppStore.setState({ setupRequested: true })}>{copy.setUp}</button>
+            <button type="button" className="quiet" onClick={() => useAppStore.setState({ settingsPage: "models" })}>{copy.findLocalModel}</button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -160,9 +169,23 @@ export function Home() {
     }catch(e){setError((e as Error).message);}finally{starting.current=false;}
   };
 
+  // Research and compare start from the same box: what is typed here goes along.
+  const goAsk = (area: "research" | "compare") => {
+    useHubFocus.setState({ question: text, researchId: null });
+    void navigateWorkspace({ ...workspaceCache.selection, area, itemId: null });
+  };
+  const tryIdea = (prompt: string) => {
+    setText(prompt);
+    const field = document.querySelector<HTMLTextAreaElement>(".home .prompt textarea");
+    field?.focus();
+    // The caret waits at the end, where the person goes on writing.
+    requestAnimationFrame(() => field?.setSelectionRange(prompt.length, prompt.length));
+  };
+
   return (
     <div className="home">
-      <Mark size={36} />
+      <StitchBand />
+      <div className="home-main">
       <h1>{copy.greeting}</h1>
       <div className="home-box">
         {error ? <div role="alert">{error}</div> : null}
@@ -202,6 +225,19 @@ export function Home() {
             }} />
           }
         />
+      </div>
+      <div className="home-ways">
+        <button type="button" title={t.home.researchHelp} onClick={() => goAsk("research")}><Search size={17} aria-hidden="true" />{t.home.research}</button>
+        {agents.length > 1 ? <button type="button" title={t.home.compareHelp} onClick={() => goAsk("compare")}><Scale size={17} aria-hidden="true" />{t.home.compare}</button> : null}
+      </div>
+      {text.trim() ? null : (
+        <section className="home-ideas" aria-label={t.home.try}>
+          <h2>{t.home.try}</h2>
+          <ul>
+            {t.home.ideas.map((idea) => <li key={idea.title}><button type="button" onClick={() => tryIdea(idea.prompt)}>{idea.title}</button></li>)}
+          </ul>
+        </section>
+      )}
       </div>
       {projectDialogOpen ? (
         <NewProjectDialog

@@ -11,14 +11,14 @@ import type {WorkspaceArea} from "../workspace/types";
 type Item = {id: string; group: string; label: string; hint?: string; icon: LucideIcon; run: () => void | Promise<void>};
 
 const SETTINGS: [string, string, string][] = [
-  ["general", "Appearance", "Aspect"], ["models", "Models", "Modele"], ["agents", "Agents", "Agenți"], ["accounts", "Accounts", "Conturi"], ["status", "Status", "Stare"],
-  ["market", "Connections", "Conexiuni"], ["mcp-market", "Tool store (MCP)", "Magazin de unelte (MCP)"], ["mcp-installed", "Installed MCP servers", "Servere MCP instalate"],
-  ["skills", "Skills", "Skills"], ["acp-market", "ACP marketplace", "Magazin ACP"], ["import", "Import", "Import"],
+  ["general", "Appearance", "Aspect"], ["agents", "AI assistants", "Asistenți AI"], ["models", "Models on this computer", "Modele pe acest calculator"], ["accounts", "Accounts", "Conturi"], ["status", "Status", "Stare"],
+  ["market", "Recommended tools", "Unelte recomandate"], ["mcp-market", "All tools", "Toate uneltele"], ["mcp-installed", "Installed tools", "Unelte instalate"],
+  ["skills", "Skills", "Abilități"], ["memory", "Memory", "Memorie"], ["limits", "Limits", "Limite"], ["acp-market", "Find more assistants", "Găsește alți asistenți"], ["import", "Import", "Import"],
 ];
 
 const AREAS: [WorkspaceArea, string, string, LucideIcon][] = [
   ["conversations", "Conversations", "Conversații", MessageCircle], ["documents", "Documents", "Documente", Files], ["tasks", "Tasks", "Sarcini", ListChecks],
-  ["schedule", "Scheduled", "Programate", CalendarClock], ["calendar", "Calendar", "Calendar", CalendarDays], ["email", "Email", "Email", Mail],
+  ["schedule", "Automatic tasks", "Sarcini automate", CalendarClock], ["calendar", "Calendar", "Calendar", CalendarDays], ["email", "Email", "Email", Mail],
   ["research", "Research", "Cercetare", Search], ["compare", "Compare", "Compară", Scale],
 ];
 
