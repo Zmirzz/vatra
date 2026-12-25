@@ -232,7 +232,7 @@ describe("command palette", () => {
     await userEvent.type(input, "zzzz");
     expect(screen.getByText("Nothing matches.")).toBeTruthy();
     await userEvent.clear(input);
-    await userEvent.type(input, "tool store{Enter}");
+    await userEvent.type(input, "all tools{Enter}");
     expect(closed).toHaveBeenCalled();
     expect(useAppStore.getState().settingsPage).toBe("mcp-market");
   });

@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { agentLabel } from "../conversation/labels";
 import { copy } from "../copy";
 import { useClient } from "../rpc/context";
 import type {
-  CheckStep, Estimate, HardwareReport, InstalledModel, LabelView, LlamaStatus, ModelDownloadNotice, RepoSummary, RepoView, Suggestion, Task,
+  CheckStep, Estimate, HardwareReport, InstalledModel, LabelView, LlamaStatus, ModelDownloadNotice, RepoSummary, RepoView,
 } from "../rpc/types";
 import { useAppStore } from "../state/store";
-import { DependencyDialog } from "./DependencyDialog";
+import { showConversations } from "../workspace/openConversation";
+import { knownModel, useLocalCopy } from "../hub/localModels";
+import { LocalAi } from "./LocalAi";
 import { ParityResults } from "./ParityResults";
 import { HuggingFaceToken } from "./HuggingFaceToken";
 
@@ -15,7 +18,6 @@ const GIB = 1024 ** 3;
 const gib = (bytes: number) => (bytes / GIB).toFixed(1);
 const fill = (text: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, String(value)), text);
-const TASKS: Task[] = ["everyday", "coding", "longDocuments", "vision"];
 
 type Pending = { title?: string; body: string; run: () => Promise<void> };
 
@@ -45,14 +47,13 @@ function LabelLine({ view }: { view: LabelView }) {
 }
 
 export function ModelsPage() {
+  const t = useLocalCopy();
   const client = useClient();
   const agents = useAppStore((state) => state.agents);
   const [hardware, setHardware] = useState<HardwareReport | null>(null);
   const [llama, setLlama] = useState<LlamaStatus | null>(null);
   const [installed, setInstalled] = useState<InstalledModel[]>([]);
   const [labels, setLabels] = useState<LabelView[]>([]);
-  const [task, setTask] = useState<Task>("everyday");
-  const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<RepoSummary[] | null>(null);
   const [repo, setRepo] = useState<RepoView | null>(null);
@@ -63,7 +64,6 @@ export function ModelsPage() {
   const [withVision, setWithVision] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [installing, setInstalling] = useState(false);
   const [hasToken, setHasToken] = useState(false);
 
   const refresh = async () => {
@@ -92,6 +92,9 @@ export function ModelsPage() {
     return () => { live = false; off(); };
   }, [client]);
 
+  const known = agents.join("|");
+  useEffect(() => { refresh().catch(() => undefined); }, [known]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const startDownload = (name: string, repoId: string, variant: string, vision: boolean) =>
     run(name, async () => {
       await client.call("models.download", { repo: repoId, variant, mmproj: vision });
@@ -110,13 +113,44 @@ export function ModelsPage() {
     else setPending({ title: copy.models.costTitle, body: fill(copy.models.costBody, { host: view.agent }), run: go });
   };
 
-  const [tab, setTab] = useState<"all" | "recommended" | "browse" | "downloaded">("all");
   const useInChat = (agentName: string) => {
-    useAppStore.setState({ preferredAgent: agentName, activeSessionId: null, settingsPage: null });
+    void showConversations().then((ok) => { if (ok) useAppStore.setState({ preferredAgent: agentName, activeSessionId: null, importedSession: null, openingImportedId: null, settingsPage: null }); });
+  };
+
+  const mine = labels.filter((view) => view.agent.startsWith("local:"));
+  const others = labels.filter((view) => !view.agent.startsWith("local:"));
+  const modelCard = (view: LabelView) => {
+    const model = installed.find((candidate) => candidate.agent === view.agent);
+    const known = knownModel(model?.repo);
+    const name = known?.name ?? agentLabel(view.agent).replace(/^local:/, "");
+    return <li className="own-model" key={view.agent}>
+      <div className="own-model-head">
+        <div><b>{name}</b>
+          {model?.running ? <span className="own-running">{t.working}</span> : null}
+          {known ? <small>{known[t.lang]}</small> : null}</div>
+        <button type="button" className="primary" disabled={model?.missing} onClick={() => useInChat(view.agent)}>{copy.models.useInChat}</button>
+      </div>
+      {model?.missing ? <p role="alert">{copy.models.missingFile}</p> : null}
+      {checking?.agent === view.agent ? <p role="status">{copy.models.checking} {copy.models.steps[checking.step]}</p> : null}
+      <details><summary>{t.options}</summary>
+        <LabelLine view={view} />
+        <div className="row">
+          <button type="button" disabled={busy !== null} onClick={() => check(view)}>{copy.models.check}</button>
+          {model ? model.running
+            ? <button type="button" disabled={busy !== null} onClick={() => void run(view.agent, async () => { await client.call("models.stop", {}); await refresh(); })}>{copy.models.stop}</button>
+            : <button type="button" disabled={busy !== null || model.missing} onClick={() => void run(view.agent, async () => { await client.call("models.start", { slug: model.slug }); await refresh(); })}>{copy.models.start}</button> : null}
+          {model ? <button type="button" disabled={busy !== null} onClick={() => setPending({ body: fill(copy.models.removeBody, { name }), run: () => run(view.agent, async () => {
+            await client.call("models.remove", { slug: model.slug }); await refresh();
+            useAppStore.setState({ agents: await client.call<string[]>("agents.list", {}) });
+          }) })}>{copy.models.remove}</button> : null}
+        </div>
+        <details><summary>{copy.models.tests}</summary><ParityResults agent={view.agent} /></details>
+      </details>
+    </li>;
   };
 
   const gpu = hardware?.gpus.find((candidate) => !candidate.integrated);
-  return <section className="transfer-page models-page"><h3>{copy.models.tab}</h3>
+  return <section className="transfer-page models-page">
     {error ? <p role="alert">{error}</p> : null}
     {pending ? <div className="confirm" role="alertdialog" aria-label={pending.title ?? copy.models.download}>
       {pending.title ? <b>{pending.title}</b> : null}
@@ -127,103 +161,19 @@ export function ModelsPage() {
       </div>
     </div> : null}
 
-    <div className="model-hub-tabs" role="tablist">
-      <button type="button" role="tab" aria-selected={tab === "all"} className={tab === "all" ? "active" : ""} onClick={() => setTab("all")}>{copy.picker.all}</button>
-      <button type="button" role="tab" aria-selected={tab === "recommended"} className={tab === "recommended" ? "active" : ""} onClick={() => setTab("recommended")}>{copy.models.tabRecommended}</button>
-      <button type="button" role="tab" aria-selected={tab === "browse"} className={tab === "browse" ? "active" : ""} onClick={() => setTab("browse")}>{copy.models.tabBrowse}</button>
-      <button type="button" role="tab" aria-selected={tab === "downloaded"} className={tab === "downloaded" ? "active" : ""} onClick={() => setTab("downloaded")}>{copy.models.tabDownloaded} {installed.length > 0 ? `(${installed.length})` : ""}</button>
-    </div>
+    <header className="local-hero">
+      <h3>{t.title}</h3>
+      <p>{t.intro}</p>
+    </header>
 
-    <section aria-label={copy.models.computer} className="computer-badge"><h4>{copy.models.computer}</h4>
-      {hardware ? <p>
-        {gpu ? `${gpu.name}: ${gib(gpu.free ?? gpu.total)} GB ${gpu.free != null ? copy.models.free : copy.models.total}` : copy.models.noGpu}
-        {` · ${copy.models.ram} ${gib(hardware.ram.available)} / ${gib(hardware.ram.total)} GB`}
-      </p> : <p role="status">…</p>}
-      {gpu?.source === "system" ? <p className="help">{copy.models.seenByWindows}</p> : null}
-      {llama ? llama.installed
-        ? <p className="help">{fill(copy.models.llamaFound, { build: llama.install.build ?? "?" })}: {llama.install.caps.fit ? copy.models.llamaFit : copy.models.llamaNoFit}</p>
-        : <div><p>{copy.models.llamaMissing}</p><pre>{llama.installCommand}</pre><button type="button" onClick={() => setInstalling(true)}>{copy.modelSetup.installLlama}</button></div> : null}
-      {hardware ? <details><summary>{copy.details}</summary>
-        <p className="help">{copy.models.cpu}: {hardware.cpu.name ?? "?"} ({hardware.cpu.cores ?? "?"} / {hardware.cpu.threads ?? "?"})</p>
-        {hardware.gpus.map((card) => <p className="help" key={card.name + card.backend}>{card.backend ?? copy.models.gpu}: {card.name}, {gib(card.total)} GB</p>)}
-        {hardware.diskFree != null ? <p className="help">{copy.models.disk}: {gib(hardware.diskFree)} GB</p> : null}
-      </details> : null}
-    </section>
+    {mine.length ? <section aria-label={copy.models.yours}><h3>{t.yours}</h3>
+      <ul className="own-models">{mine.map((view) => modelCard(view))}</ul>
+    </section> : null}
 
-    {download ? <p role="status" className="download-progress-banner">{fill(copy.models.downloading, { file: download.progress?.file ?? "" })} {download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : ""}
-      <button type="button" onClick={() => void client.call("models.download_cancel", {})}>{copy.models.cancelDownload}</button></p> : null}
+    <LocalAi onReady={(agent) => useInChat(agent ?? useAppStore.getState().agents.find((name) => name.startsWith("local:")) ?? "")} />
 
-    {(tab === "all" || tab === "downloaded") ? (
-      <section aria-label={copy.models.yours}><h4>{copy.models.yours}</h4>
-        {labels.length === 0 ? <p className="help">{copy.models.noneYet}</p> : null}
-        {labels.map((view) => {
-          const model = installed.find((candidate) => candidate.agent === view.agent);
-          return <article className="extension-card model-card" key={view.agent}>
-            <div className="model-card-header">
-              <div className="model-title-row">
-                <b>{view.agent}</b>
-                {model?.running ? <span className="tag running-tag">{copy.models.running}</span> : null}
-              </div>
-              <button type="button" className="primary use-chat-btn" onClick={() => useInChat(view.agent)}>{copy.models.useInChat}</button>
-            </div>
-            {model?.missing ? <p role="alert">{copy.models.missingFile}</p> : null}
-            <LabelLine view={view} />
-            {checking?.agent === view.agent ? <p role="status">{copy.models.checking} {copy.models.steps[checking.step]}</p> : null}
-            <div className="row">
-              <button type="button" disabled={busy !== null} onClick={() => check(view)}>{copy.models.check}</button>
-              {model ? model.running
-                ? <button type="button" disabled={busy !== null} onClick={() => void run(view.agent, async () => { await client.call("models.stop", {}); await refresh(); })}>{copy.models.stop}</button>
-                : <button type="button" disabled={busy !== null || model.missing} onClick={() => void run(view.agent, async () => { await client.call("models.start", { slug: model.slug }); await refresh(); })}>{copy.models.start}</button> : null}
-              {model ? <button type="button" disabled={busy !== null} onClick={() => setPending({ body: fill(copy.models.removeBody, { name: view.agent }), run: () => run(view.agent, async () => {
-                await client.call("models.remove", { slug: model.slug }); await refresh();
-                useAppStore.setState({ agents: await client.call<string[]>("agents.list", {}) });
-              }) })}>{copy.models.remove}</button> : null}
-            </div>
-            <ParityResults agent={view.agent} />
-          </article>;
-        })}
-        {agents.filter((agent) => !labels.some((view) => view.agent === agent)).map((agent) => <article className="extension-card model-card" key={agent}><b>{agent}</b><ParityResults agent={agent} engine={false} /></article>)}
-      </section>
-    ) : null}
-
-    {(tab === "all" || tab === "recommended") ? (
-      <section aria-label={copy.models.suggested}><h4>{copy.models.suggested}</h4>
-        <div className="row">
-          <label>{copy.models.task} <select value={task} onChange={(event) => { setTask(event.target.value as Task); setSuggestions(null); }}>
-            {TASKS.map((name) => <option key={name} value={name}>{copy.models.tasks[name]}</option>)}
-          </select></label>
-          <button type="button" disabled={busy !== null} onClick={() => void run("suggest", async () => setSuggestions(await client.call<Suggestion[]>("models.suggest", { task })))}>{copy.models.show}</button>
-        </div>
-        {suggestions ? <p className="help">{copy.models.pickedBy}</p> : null}
-        {suggestions?.map((item) => {
-          const mine = download?.repo === item.repo && download?.variant === item.variant;
-          const getting = busy === item.repo || mine;
-          return (
-            <article className="extension-card model-card" key={item.repo}>
-              <div className="model-card-header">
-                <b>{item.family} · {item.variant} · {gib(item.size)} GB</b>
-                {getting ? (
-                  <div className="download-inline">
-                    {mine && download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : copy.models.downloading}
-                    <button type="button" onClick={() => void client.call("models.download_cancel", {})}>{copy.models.cancelDownload}</button>
-                  </div>
-                ) : (
-                  <button type="button" className="primary download-btn" disabled={busy !== null || download !== null} onClick={() => startDownload(item.repo, item.repo, item.variant, task === "vision")}>{copy.models.download}</button>
-                )}
-              </div>
-              <small className="help">{item.repo}</small>
-              <p className="help">{item.note}</p>
-              <Fit estimate={item.estimate} />
-              {item.lowQuality ? <p className="help">{copy.models.lowQuality}</p> : null}
-              {item.unlockVramGib ? <p className="help">{fill(copy.models.unlock, { gib: item.unlockVramGib })}</p> : null}
-            </article>
-          );
-        })}
-      </section>
-    ) : null}
-
-    {(tab === "all" || tab === "browse") ? (
-      <>
+    <details className="models-more">
+        <summary>{t.more}<small>{t.moreHelp}</small></summary>
         <section aria-label={copy.models.search}><h4>{copy.models.search}</h4>
           <HuggingFaceToken onChanged={setHasToken} />
           <form className="row" onSubmit={(event) => { event.preventDefault(); void run("search", async () => { setRepo(null); setResults(await client.call<RepoSummary[]>("models.search", { query })); }); }}>
@@ -245,7 +195,7 @@ export function ModelsPage() {
                 const getting = busy === repo.repo || mine;
                 return getting ? (
                   <div className="download-inline">
-                    {mine && download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : copy.models.downloading}
+                    {mine && download.progress ? `${gib(download.progress.bytes)} / ${gib(download.progress.total)} GB` : fill(copy.models.downloading, { file: "" })}
                     <button type="button" onClick={() => void client.call("models.download_cancel", {})}>{copy.models.cancelDownload}</button>
                   </div>
                 ) : (
@@ -269,8 +219,32 @@ export function ModelsPage() {
             <button type="submit" disabled={!path.trim() || busy !== null}>{copy.models.add}</button>
           </form>
         </section>
-      </>
-    ) : null}
-    {installing ? <DependencyDialog id="ggml.llamacpp" onClose={(done) => { setInstalling(false); if (done) client.call<LlamaStatus>("llama.status", {}).then(setLlama).catch((caught) => setError(caught.message)); }} /> : null}
+    </details>
+    <details className="models-more">
+      <summary>{t.details}</summary>
+    <section aria-label={copy.models.computer}><h4>{copy.models.computer}</h4>
+      {hardware ? <p>
+        {gpu ? `${gpu.name}: ${gib(gpu.free ?? gpu.total)} GB ${gpu.free != null ? copy.models.free : copy.models.total}` : copy.models.noGpu}
+        {` · ${copy.models.ram} ${gib(hardware.ram.available)} / ${gib(hardware.ram.total)} GB`}
+      </p> : <p role="status">…</p>}
+      {gpu?.source === "system" ? <p className="help">{copy.models.seenByWindows}</p> : null}
+      {llama?.installed ? <p className="help">{fill(copy.models.llamaFound, { build: llama.install.build ?? "?" })}: {llama.install.caps.fit ? copy.models.llamaFit : copy.models.llamaNoFit}</p> : null}
+      {hardware ? <>
+        <p className="help">{copy.models.cpu}: {hardware.cpu.name ?? "?"} ({hardware.cpu.cores ?? "?"} / {hardware.cpu.threads ?? "?"})</p>
+        {hardware.gpus.map((card) => <p className="help" key={card.name + card.backend}>{card.backend ?? copy.models.gpu}: {card.name}, {gib(card.total)} GB</p>)}
+        {hardware.diskFree != null ? <p className="help">{copy.models.disk}: {gib(hardware.diskFree)} GB</p> : null}
+      </> : null}
+    </section>
+      {others.length || agents.some((agent) => !labels.some((view) => view.agent === agent)) ? <section aria-label={t.tests}><h4>{t.tests}</h4>
+        {others.map((view) => <article className="extension-card model-card" key={view.agent}>
+          <b>{agentLabel(view.agent)}</b>
+          <LabelLine view={view} />
+          {checking?.agent === view.agent ? <p role="status">{copy.models.checking} {copy.models.steps[checking.step]}</p> : null}
+          <div className="row"><button type="button" disabled={busy !== null} onClick={() => check(view)}>{copy.models.check}</button></div>
+          <details><summary>{copy.models.tests}</summary><ParityResults agent={view.agent} /></details>
+        </article>)}
+        {agents.filter((agent) => !labels.some((view) => view.agent === agent)).map((agent) => <article className="extension-card model-card" key={agent}><b>{agentLabel(agent)}</b><details><summary>{copy.models.tests}</summary><ParityResults agent={agent} engine={false} /></details></article>)}
+      </section> : null}
+    </details>
   </section>;
 }

@@ -24,13 +24,13 @@ test("the desktop file picker preserves spaces and diacritics; browser keeps the
   const view = render(<ClientProvider client={service.client}><ModelsPage /></ClientProvider>);
   await userEvent.click(await screen.findByRole("button", { name: "Choose a GGUF file" }));
   expect(mocks.open).toHaveBeenCalledWith({ multiple: false, filters: [{ name: "GGUF", extensions: ["gguf"] }] });
-  expect((screen.getByRole("textbox", { name: "Add a GGUF file" }) as HTMLInputElement).value).toBe("C:\\Users\\Răzvan Test\\model.gguf");
+  expect((screen.getByRole("textbox", { name: "I already have a model file" }) as HTMLInputElement).value).toBe("C:\\Users\\Răzvan Test\\model.gguf");
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   expect(service.calls("models.add_path")).toEqual([{ path: "C:\\Users\\Răzvan Test\\model.gguf" }]);
   view.unmount(); mocks.desktop = false;
   render(<ClientProvider client={service.client}><ModelsPage /></ClientProvider>);
   expect(screen.queryByRole("button", { name: "Choose a GGUF file" })).toBeNull();
-  expect(screen.getByRole("textbox", { name: "Add a GGUF file" })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "I already have a model file" })).toBeTruthy();
 });
 test("updates are clearly disabled without an endpoint", async () => {
   mocks.invoke.mockResolvedValue({ configured: false, available: null, error: null });

@@ -93,7 +93,7 @@ async fn test_connection_discovers_real_http_tools_without_tool_execution() {
         vatra_service::mcp_manager::runtime(&service, "mcp.test", json!({"id":saved["id"]}))
             .await
             .unwrap();
-    assert_eq!(result["connected"], true);
+    assert_eq!(result["connected"], true, "{result}");
     assert_eq!(result["disconnectedAfterTest"], true);
     assert!(!result["tools"].as_array().unwrap().is_empty());
     assert!(!catalog.list().unwrap()[0].enabled);
@@ -101,13 +101,8 @@ async fn test_connection_discovers_real_http_tools_without_tool_execution() {
 
 #[tokio::test]
 async fn stdio_requires_command_approval_then_lists_capabilities_and_honors_tool_toggles() {
-    let debug = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
+    // Next to this crate's own programs: newer versions of Cargo keep the tests themselves somewhere else.
+    let debug = std::path::Path::new(env!("CARGO_BIN_EXE_fake-winget")).parent().unwrap().to_path_buf();
     let binary = debug.join(if cfg!(windows) {
         "vatra-fixture-mcp.exe"
     } else {
@@ -149,7 +144,7 @@ async fn stdio_requires_command_approval_then_lists_capabilities_and_honors_tool
     let result = vatra_service::mcp_manager::runtime(&service, "mcp.test", json!({"id":id}))
         .await
         .unwrap();
-    assert_eq!(result["connected"], true);
+    assert_eq!(result["connected"], true, "{result}");
     assert!(!result["resources"].as_array().unwrap().is_empty());
     assert!(!result["prompts"].as_array().unwrap().is_empty());
     vatra_service::mcp_manager::configure(

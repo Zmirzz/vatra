@@ -101,6 +101,7 @@ fn runs_long(text: &str) -> bool {
                     | "import.history"
                     | "agents.options"
                     | "limits.refresh"
+                    | "limits.history"
                     | "chatgpt.status"
                     | "chatgpt.logout"
                     | "hardware.get"
@@ -117,6 +118,7 @@ fn runs_long(text: &str) -> bool {
                     | "models.remove"
                     | "agents.provider_models"
                     | "agents.detect"
+                    | "agents.install_codex_adapter"
                     | "registry.acp"
                     | "registry.mcp"
                     | "registry.acp_install"
@@ -764,7 +766,7 @@ async fn dispatch(service: &Arc<Service>, method: &str, params: Value) -> RpcRes
             let service=Arc::clone(service); let method=method.to_string();
             tokio::task::spawn_blocking(move||crate::skills::handle(&service,&method,params)).await.map_err(internal)?
         },
-        "agents.providers" | "copilot.start" | "copilot.poll" | "copilot.models" | "agents.provider_models" | "agents.detect" | "agents.configured" | "agents.save"
+        "agents.providers" | "copilot.start" | "copilot.poll" | "copilot.models" | "agents.provider_models" | "agents.detect" | "agents.install_codex_adapter" | "agents.configured" | "agents.save"
         | "agents.remove" | "agents.summarizer" | "agents.form" => crate::setup::handle(service, method, params).await,
         method if method.starts_with("semantic.") => crate::semantic::handle(service, method, params).await,
         method if method.starts_with("limits.") => crate::limits::handle(service, method, params).await,

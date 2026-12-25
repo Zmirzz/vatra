@@ -6,6 +6,7 @@ import { FakeService, flush } from "../rpc/fake";
 import { setLanguage } from "../copy";
 import { initialState, useAppStore } from "../state/store";
 import { AddModelDialog } from "./AddModelDialog";
+import { RestartNotice } from "./AgentForm";
 import { MarketPage } from "./MarketPage";
 import { ModelPicker } from "./ModelPicker";
 
@@ -86,7 +87,42 @@ test("the list offers adding, and adding Claude is one click", async () => {
   await userEvent.click(within(dialog).getAllByRole("button", { name: "Add" })[0]);
   await flush();
   expect(service.calls("agents.save")).toEqual([{ kind: "claude", binary: "C:/claude.exe" }]);
-  expect(await screen.findByText(/Restart Vatra's service/)).toBeTruthy();
+  // Nothing is running, so the change is applied without asking the person to restart anything.
+  await waitFor(() => expect(service.calls("service.shutdown")).toEqual([{}]));
+});
+
+test("Codex that is here without its connector is connected in one press, never called missing", async () => {
+  const other: [string, string] = ["@agentclientprotocol/claude-agent-acp", "C:/npm/claude.js"];
+  service.results["agents.detect"] = { claude: null, codex: "C:/Codex/codex.exe", node: "C:/node/node.exe", acpScripts: [other] };
+  service.results["agents.install_codex_adapter"] = { claude: null, codex: "C:/Codex/codex.exe", node: "C:/node/node.exe", acpScripts: [other, ["@agentclientprotocol/codex-acp", "C:/vatra/codex-acp.js"]] };
+  service.results["agents.save"] = { restartNeeded: true, runningTurns: 0 };
+  useAppStore.setState({ agents: [] });
+  ui(<AddModelDialog onClose={() => undefined} />);
+  await userEvent.click(screen.getByRole("button", { name: /My Claude or ChatGPT account/ }));
+  expect(await screen.findByText(/Codex is on this computer/)).toBeTruthy();
+  expect(screen.queryByText(/Codex isn't installed/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(service.calls("agents.save")).toHaveLength(1));
+  expect(service.calls("agents.install_codex_adapter")).toEqual([{ consent: true }]);
+  expect(service.calls("agents.save")[0]).toMatchObject({ kind: "acp", name: "codex", script: "C:/vatra/codex-acp.js" });
+});
+
+test("a research at work is not stopped without asking", async () => {
+  service.results["research.list"] = [{ id: 1, state: "reading" }];
+  ui(<RestartNotice runningTurns={0} onLater={() => undefined} />);
+  expect(await screen.findByRole("button", { name: "Restart now" })).toBeTruthy();
+  expect(service.calls("service.shutdown")).toEqual([]);
+});
+
+test("a hosted service can't be added without its key", async () => {
+  ui(<AddModelDialog onClose={() => undefined} />);
+  await userEvent.click(screen.getByRole("button", { name: /A service with a key/ }));
+  await flush();
+  await userEvent.clear(screen.getByLabelText("Model"));
+  await userEvent.type(screen.getByLabelText("Model"), "some/model");
+  expect((screen.getByRole("button", { name: "Add model" }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.type(screen.getByLabelText("Key"), "synthetic");
+  expect((screen.getByRole("button", { name: "Add model" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("a service with a key picks a model and keeps the address under Details", async () => {
@@ -143,7 +179,9 @@ test("the market adds a connection with one click and refreshes the list", async
   ui(<MarketPage />);
   expect(await screen.findByText("Up-to-date documentation for coding libraries.")).toBeTruthy();
   service.results["market.list"] = [listing("context7", "nothing", { connected: true }), listing("notion", "account")];
-  await userEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
+  // Tools for everyday work come before the ones for programmers.
+  expect(screen.getAllByRole("listitem").map((item) => item.querySelector("b")?.textContent)).toEqual(["Notion", "Context7"]);
+  await userEvent.click(screen.getAllByRole("button", { name: "Add" })[1]);
   await flush();
   expect(service.calls("market.install")).toEqual([{ id: "context7", token: undefined }]);
   expect(await screen.findByText("Added")).toBeTruthy();

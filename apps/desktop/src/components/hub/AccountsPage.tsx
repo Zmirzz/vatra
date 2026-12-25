@@ -2,6 +2,9 @@ import {useCallback, useEffect, useState, type FormEvent} from "react";
 import {agentLabel} from "../../conversation/labels";
 import {useHubCopy} from "../../hub/copy";
 import {useMore} from "../../hub/moreCopy";
+import {accountsChanged} from "../../hub/focus";
+import {mailServerFor} from "../../hub/mailServers";
+import {useShell} from "../../hub/shellCopy";
 import {toast} from "../../hub/toast";
 import type {ConnectorView} from "../../hub/types";
 import {useClient} from "../../rpc/context";
@@ -47,12 +50,15 @@ function fieldsFor(kind: string, values: Record<string, unknown>): Field[] {
       return [];
   }
 }
-const KINDS = ["websearch", "email", "caldav", "telegram", "ntfy", "embeddings"];
+const SERVER_FIELDS = ["display_name", "username", "imap_host", "imap_port", "imap_security", "smtp_host", "smtp_port", "smtp_security", "signature"];
+const KINDS = ["email", "caldav", "telegram", "ntfy", "websearch", "embeddings"];
 
 export function AccountsPage() {
   const t = useHubCopy();
   const m = useMore();
+  const shell = useShell();
   const rpc = useClient();
+  const [removing, setRemoving] = useState<string | null>(null);
   const [list, setList] = useState<ConnectorView[] | null>(null);
   const [editing, setEditing] = useState<{kind: string; existing: ConnectorView | null} | null>(null);
   const [status, setStatus] = useState<Record<string, string>>({});
@@ -85,7 +91,16 @@ export function AccountsPage() {
     try { await rpc.call("connectors.check", {id}); setStatus((s) => ({...s, [id]: t.testOk})); } catch (e) { setStatus((s) => ({...s, [id]: e instanceof Error && e.message ? e.message : t.testFailed})); }
   };
   const remove = async (id: string) => {
-    try { await rpc.call("connectors.remove", {id}); await load(); } catch { setError(t.saveError); }
+    setRemoving(null);
+    try { await rpc.call("connectors.remove", {id}); accountsChanged(); await load(); } catch { setError(t.saveError); }
+  };
+  /** A new account is tried at once: a wrong password shows here, not later as an empty inbox. */
+  const saved = async (id: string | undefined) => {
+    setEditing(null); accountsChanged(); await load();
+    if (!id) { toast(t.saved); return; }
+    setStatus((s) => ({...s, [id]: shell.email.checking}));
+    try { await rpc.call("connectors.check", {id}); setStatus((s) => ({...s, [id]: t.testOk})); toast(t.testOk); }
+    catch (e) { setStatus((s) => ({...s, [id]: shell.email.savedButFailed(e instanceof Error ? e.message : t.testFailed)})); }
   };
   const toggleBrowser = async (on: boolean) => {
     setBrowser((b) => (b ? {...b, on} : b));
@@ -103,6 +118,35 @@ export function AccountsPage() {
     <div className="hub-accounts">
       <p className="hub-note">{t.accountsHelp}</p>
       {error ? <p role="alert" className="hub-error">{error}</p> : null}
+            <ul className="hub-list">
+        {list?.map((c) => (
+          <li key={c.id} className="hub-card">
+            <div className="hub-card-main"><b>{c.name}</b><span className="hub-meta">{kindName(c.kind)}</span>{status[c.id] ? <span role="status">{status[c.id]}</span> : null}</div>
+            <div className="hub-actions">
+              <button type="button" onClick={() => void test(c.id)}>{t.test}</button>
+              <button type="button" onClick={() => setEditing({kind: c.kind, existing: c})}>{t.edit}</button>
+              <button type="button" onClick={() => setRemoving(c.id)}>{t.remove}</button>
+            </div>
+            {removing === c.id ? (
+              <div className="line-confirm" role="alertdialog" aria-label={shell.confirmRemove(c.name)}>
+                <span>{shell.confirmRemove(c.name)}</span>
+                <div className="row"><button type="button" onClick={() => setRemoving(null)}>{t.cancel}</button><button type="button" className="danger" onClick={() => void remove(c.id)}>{t.remove}</button></div>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {editing ? (
+        <AccountForm key={editing.existing?.id ?? editing.kind} kind={editing.kind} existing={editing.existing} kindName={kindName(editing.kind)} kindHelp={kindHelp(editing.kind)}
+          onCancel={() => setEditing(null)} onSaved={(id) => void saved(id)} />
+      ) : (
+        <div className="hub-kinds" role="group" aria-label={t.addAccount}>
+          <h3 className="hub-sub">{t.addAccount}</h3>
+          {KINDS.map((kind) => (
+            <button key={kind} type="button" className="hub-kind" onClick={() => setEditing({kind, existing: null})}><b>{kindName(kind)}</b><small>{kindHelp(kind)}</small></button>
+          ))}
+        </div>
+      )}
       <section className="hub-card hub-ddg" aria-label={m.searchWithoutAccount}>
         <div className="hub-card-main">
           <b>{m.searchWithoutAccount}</b>
@@ -128,37 +172,14 @@ export function AccountsPage() {
           <button type="button" onClick={() => void reindex()}>{m.memoryAgain}</button>
         </section>
       ) : null}
-      {list && list.length === 0 ? <p className="hub-meta">{t.noAccounts}</p> : null}
-      <ul className="hub-list">
-        {list?.map((c) => (
-          <li key={c.id} className="hub-card">
-            <div className="hub-card-main"><b>{c.name}</b><span className="hub-meta">{kindName(c.kind)}</span>{status[c.id] ? <span role="status">{status[c.id]}</span> : null}</div>
-            <div className="hub-actions">
-              <button type="button" onClick={() => void test(c.id)}>{t.test}</button>
-              <button type="button" onClick={() => setEditing({kind: c.kind, existing: c})}>{t.edit}</button>
-              <button type="button" onClick={() => void remove(c.id)}>{t.remove}</button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {editing ? (
-        <AccountForm key={editing.existing?.id ?? editing.kind} kind={editing.kind} existing={editing.existing} kindName={kindName(editing.kind)} kindHelp={kindHelp(editing.kind)}
-          onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); toast(t.saved); }} />
-      ) : (
-        <div className="hub-kinds" role="group" aria-label={t.addAccount}>
-          <h3 className="hub-sub">{t.addAccount}</h3>
-          {KINDS.map((kind) => (
-            <button key={kind} type="button" className="hub-kind" onClick={() => setEditing({kind, existing: null})}><b>{kindName(kind)}</b><small>{kindHelp(kind)}</small></button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
 
-function AccountForm({kind, existing, kindName, kindHelp, onCancel, onSaved}: {kind: string; existing: ConnectorView | null; kindName: string; kindHelp: string; onCancel: () => void; onSaved: () => void}) {
+function AccountForm({kind, existing, kindName, kindHelp, onCancel, onSaved}: {kind: string; existing: ConnectorView | null; kindName: string; kindHelp: string; onCancel: () => void; onSaved: (id?: string) => void}) {
   const t = useHubCopy();
   const m = useMore();
+  const shell = useShell();
   const rpc = useClient();
   const agents = useAppStore((s) => s.agents);
   const [name, setName] = useState(existing?.name ?? kindName);
@@ -171,7 +192,13 @@ function AccountForm({kind, existing, kindName, kindHelp, onCancel, onSaved}: {k
   });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const set = (key: string, value: unknown) => setValues((old) => ({...old, [key]: value}));
+  const known = kind === "email" ? mailServerFor(String(values.address ?? "")) : null;
+  const set = (key: string, value: unknown) => setValues((old) => {
+    const next = {...old, [key]: value};
+    if (kind !== "email" || key !== "address") return next;
+    const {name: _name, ...details} = mailServerFor(String(value)) ?? {name: ""};
+    return {...next, ...details};
+  });
   const fields = fieldsFor(kind, values);
 
   const securityLabel = (id: string) => (id === "tls" ? t.secure : id === "starttls" ? t.starttls : t.plain);
@@ -187,42 +214,54 @@ function AccountForm({kind, existing, kindName, kindHelp, onCancel, onSaved}: {k
       if (f.kind === "number") { if (value !== "" && value !== undefined) settings[f.key] = Number(value); continue; }
       if (typeof value === "string" ? value.trim() !== "" : value !== undefined) settings[f.key] = typeof value === "string" ? value.trim() : value;
     }
-    const missing = fields.some((f) => f.required && (f.secret ? !secrets[f.key] && !existing?.hasSecret[f.key] : settings[f.key] === undefined));
-    if (missing || !name.trim()) { setProblem(t.saveError); return; }
+    const missing = fields.filter((f) => f.required && (f.secret ? !secrets[f.key] && !existing?.hasSecret[f.key] : settings[f.key] === undefined));
+    if (missing.length || !name.trim()) {
+      setProblem(shell.email.missing([...(name.trim() ? [] : [t.field.name]), ...missing.map((f) => labelOf(f.key))].join(", ")));
+      return;
+    }
     setBusy(true);
     try {
-      await rpc.call("connectors.save", {id: existing?.id, kind, name: name.trim(), settings, secrets});
-      onSaved();
+      const result = await rpc.call<{id: string}>("connectors.save", {id: existing?.id, kind, name: name.trim(), settings, secrets});
+      onSaved(result?.id);
     } catch (e) { setProblem(e instanceof Error ? e.message : t.saveError); } finally { setBusy(false); }
+  };
+
+  const field = (f: Field) => {
+    const label = labelOf(f.key);
+    if (f.kind === "select") {
+      return (
+        <label key={f.key}>{label}
+          <select value={String(values[f.key])} onChange={(e) => set(f.key, e.target.value)}>
+            {f.options?.map((o) => <option key={o} value={o}>{f.key === "provider" ? m.providers[o] : securityLabel(o)}</option>)}
+          </select>
+        </label>
+      );
+    }
+    if (f.kind === "check") return <label key={f.key} className="hub-check"><input type="checkbox" checked={Boolean(values[f.key])} onChange={(e) => set(f.key, e.target.checked)} />{label}</label>;
+    if (f.kind === "agent") return <label key={f.key}>{label}<select value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}><option value="">—</option>{agents.map((a) => <option key={a} value={a}>{agentLabel(a)}</option>)}</select></label>;
+    if (f.kind === "textarea") return <label key={f.key}>{label}<textarea rows={3} maxLength={600} value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)} /></label>;
+    return (
+      <label key={f.key}>{label}
+        <input type={f.secret ? "password" : f.kind === "number" ? "number" : "text"} autoComplete="off" value={String(values[f.key] ?? "")}
+          placeholder={f.secret && existing?.hasSecret[f.key] ? t.keepSaved : undefined} onChange={(e) => set(f.key, e.target.value)} />
+      </label>
+    );
   };
 
   return (
     <form className="hub-form" onSubmit={(e) => void submit(e)} aria-label={kindName}>
       <h3>{kindName}</h3>
       <p className="hub-meta">{kindHelp}</p>
-      {!existing && (kind === "email" || kind === "caldav") ? <OAuthSignIn purpose={kind === "email" ? "email" : "calendar"} name={name === kindName ? "" : name} onSaved={onSaved} /> : null}
+      {!existing && (kind === "email" || kind === "caldav") ? <OAuthSignIn purpose={kind === "email" ? "email" : "calendar"} name={name === kindName ? "" : name} onSaved={() => onSaved()} /> : null}
       <label>{t.field.name}<input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
-      {fields.map((f) => {
-        const label = labelOf(f.key);
-        if (f.kind === "select") {
-          return (
-            <label key={f.key}>{label}
-              <select value={String(values[f.key])} onChange={(e) => set(f.key, e.target.value)}>
-                {f.options?.map((o) => <option key={o} value={o}>{f.key === "provider" ? m.providers[o] : securityLabel(o)}</option>)}
-              </select>
-            </label>
-          );
-        }
-        if (f.kind === "check") return <label key={f.key} className="hub-check"><input type="checkbox" checked={Boolean(values[f.key])} onChange={(e) => set(f.key, e.target.checked)} />{label}</label>;
-        if (f.kind === "agent") return <label key={f.key}>{label}<select value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}><option value="">—</option>{agents.map((a) => <option key={a} value={a}>{agentLabel(a)}</option>)}</select></label>;
-        if (f.kind === "textarea") return <label key={f.key}>{label}<textarea rows={3} maxLength={600} value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)} /></label>;
-        return (
-          <label key={f.key}>{label}
-            <input type={f.secret ? "password" : f.kind === "number" ? "number" : "text"} autoComplete="off" value={String(values[f.key] ?? "")}
-              placeholder={f.secret && existing?.hasSecret[f.key] ? t.keepSaved : undefined} onChange={(e) => set(f.key, e.target.value)} />
-          </label>
-        );
-      })}
+      {kind === "email" ? <p className="hub-meta">{shell.email.appPassword}</p> : null}
+      {fields.filter((f) => !SERVER_FIELDS.includes(f.key)).map(field)}
+      {kind === "email" ? (
+        <details open={Boolean(problem) || (String(values.address ?? "").includes("@") && String(values.address).includes(".", String(values.address).indexOf("@")) && !known) || undefined}>
+          <summary>{shell.email.other}{known ? <small className="hub-meta"> {shell.email.foundFor(known.name)}</small> : null}</summary>
+          <div className="hub-details">{fields.filter((f) => SERVER_FIELDS.includes(f.key)).map(field)}</div>
+        </details>
+      ) : null}
       {problem ? <p role="alert" className="hub-error">{problem}</p> : null}
       <div className="hub-actions"><button type="button" onClick={onCancel}>{t.cancel}</button><button type="submit" className="primary" disabled={busy}>{t.save}</button></div>
     </form>

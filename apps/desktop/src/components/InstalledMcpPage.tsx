@@ -34,14 +34,14 @@ export function InstalledMcpPage() {
     });
   }
   return <section className="mcp-manager">
-    <p className="help">{ro ? "Instrumentele pe care le-ai adăugat. Alege un proiect ca să vezi ce conexiuni are active." : "The tools you have added. Choose a project to see which connections it has on."}</p>
-    <label className="setting"><span>{ro ? "Proiect pentru conexiuni" : "Project for connections"}</span><select value={projectId ?? ""} onChange={(event) => { setProjectId(event.target.value ? Number(event.target.value) : null); setSnapshots({}); }}><option value="">{ro ? "Doar test izolat" : "Isolated test only"}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-    <div className="dialog-actions"><button type="button" disabled={busy} onClick={() => setAdding(!adding)}>{ro ? "Adaugă sau importă MCP" : "Add or import MCP"}</button><button type="button" disabled={busy} onClick={() => void action(refresh)}>{ro ? "Reîncarcă" : "Reload"}</button></div>
+    <p className="help">{ro ? "Uneltele pe care le-ai adăugat. Aici le pornești, le oprești sau le scoți." : "The tools you have added. Turn them on or off here, or remove them."}</p>
+    <label className="setting"><span>{ro ? "Arată pentru proiectul" : "Show for project"}</span><select value={projectId ?? ""} onChange={(event) => { setProjectId(event.target.value ? Number(event.target.value) : null); setSnapshots({}); }}><option value="">{ro ? "Toate proiectele" : "All projects"}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+    <div className="dialog-actions"><button type="button" disabled={busy} onClick={() => setAdding(!adding)}>{ro ? "Adaugă o unealtă proprie" : "Add your own tool"}</button><button type="button" disabled={busy} onClick={() => void action(refresh)}>{ro ? "Reîncarcă" : "Reload"}</button></div>
     {adding ? <McpInstaller onSaved={() => void action(refresh)} onCancel={() => setAdding(false)} /> : null}
     {editing ? <McpInstaller key={editing.document} initialDocument={editing.document} initialProjectId={editing.projectId} source={editing.source} onSaved={() => { setEditing(null); void action(refresh); }} onCancel={() => setEditing(null)} /> : null}
     {error ? <p role="alert">{error}</p> : null}
     {notice?<p role="status">{notice}</p>:null}
-    {!entries.length ? <p className="help">{ro ? "Niciun server MCP instalat în catalog." : "No MCP servers installed in the catalog."}</p> : null}
+    {!entries.length ? <p className="help">{ro ? "Încă nu ai unelte. Alege una din Recomandate." : "No tools yet. Pick one from Recommended."}</p> : null}
     {entries.map((entry) => {
       const approved = !entry.runs_code.length || entry.approved_hash === entry.content_hash;
       const snapshot = snapshots[entry.id];

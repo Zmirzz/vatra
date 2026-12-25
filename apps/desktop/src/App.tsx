@@ -16,20 +16,22 @@ import { useAppStore,refreshSessions } from "./state/store";
 import {WorkspaceShell} from "./components/workspace/WorkspaceShell";
 import {CommandPalette} from "./components/CommandPalette";
 import {ToastHost} from "./hub/toast";
-import {WorkspaceNav} from "./components/workspace/WorkspaceNav";
-import {flushWorkspace,hasUnsavedWorkspaceDrafts,navigateWorkspace,useWorkspace} from "./workspace/store";
+import {flushWorkspace,hasUnsavedWorkspaceDrafts,useWorkspace} from "./workspace/store";
 import {FileInspector} from "./files/FileInspector";
 import {updateFiles,useFiles} from "./files/store";
 import {fileCopy} from "./files/copy";
 import "./files/files.css";
 import {flushConversationState,hasUnsavedConversationState} from "./files/persistence";
+import { useLimitsKeeper } from "./hub/limits";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { showConversations } from "./workspace/openConversation";
 import { StartupUpdatePrompt } from "./components/StartupUpdatePrompt";
 
 function ExpandButton({ waiting, onClick }: { waiting: number; onClick: () => void }) {
   const label = waiting > 0 ? copy.expandSidebarWaiting(waiting) : copy.expandSidebar;
   return (
     <button type="button" className="icon expand" data-waiting={waiting > 0} aria-label={label} title={label} onClick={onClick}>
-      <PanelLeft size={15} aria-hidden="true" />
+      <PanelLeft size={18} aria-hidden="true" />
     </button>
   );
 }
@@ -37,6 +39,7 @@ function ExpandButton({ waiting, onClick }: { waiting: number; onClick: () => vo
 export function App() {
   const workspace=useWorkspace();
   const client = useClient();
+  useLimitsKeeper();
   const importedSession = useAppStore((state) => state.importedSession);
   const openingImportedId = useAppStore((state) => state.openingImportedId);
   const session = useAppStore((state) => state.sessions.find((candidate) => candidate.id === state.activeSessionId));
@@ -61,6 +64,10 @@ export function App() {
     window.addEventListener("resize",onResize);
     return ()=>window.removeEventListener("resize",onResize);
   },[]);
+  // In a small window the list lies over the page, so choosing something in it puts it away.
+  const activeId = useAppStore((state) => state.activeSessionId);
+  const area = workspace.cache.selection.area;
+  useEffect(() => { if (window.innerWidth < 960) setCollapsed(true); }, [activeId, area]);
   const agentsLoaded = useAppStore((state) => state.agentsLoaded);
   const agents = useAppStore((state) => state.agents);
   const setupRequested = useAppStore((state) => state.setupRequested);
@@ -94,7 +101,7 @@ export function App() {
       }
       event.preventDefault();
       const active = useAppStore.getState().activeSessionId;
-      if (command === "session.new") void navigateWorkspace({...workspace.cache.selection,area:"conversations",itemId:null}).then(ok=>{if(ok)useAppStore.setState({ activeSessionId: null, importedSession: null, openingImportedId: null });});
+      if (command === "session.new") void showConversations().then(ok=>{if(ok)useAppStore.setState({ activeSessionId: null, importedSession: null, openingImportedId: null });});
       if (command === "settings.open") setSettingsOpen(true);
       if (command === "theme.cycleMode") toggleMode();
       if (command === "session.search") document.querySelector<HTMLInputElement>(".search input")?.focus();
@@ -156,17 +163,14 @@ export function App() {
     <div className="app" data-collapsed={collapsed}>
       {collapsed ? null : <Sidebar onOpenSettings={() => setSettingsOpen(true)} onCollapse={() => setCollapsed(true)} onOpenPalette={() => setPaletteOpen(true)} />}
       <main className="main">
-        {collapsed&&workspace.cache.selection.area!=="conversations"?<div className="workspace-compact-nav"><ExpandButton waiting={waitingCount} onClick={()=>setCollapsed(false)}/><WorkspaceNav/></div>:null}
+        <ErrorBoundary resetKey={`${workspace.cache.selection.area}/${session?.id ?? ""}`}>
+        {collapsed&&workspace.cache.selection.area!=="conversations"?<div className="workspace-compact-nav"><ExpandButton waiting={waitingCount} onClick={()=>setCollapsed(false)}/></div>:null}
         {workspace.cache.selection.area!=="conversations"?<WorkspaceShell/>:importedSession || openingImportedId !== null ? <>
           <header className="crumb">{collapsed ? <ExpandButton waiting={waitingCount} onClick={() => setCollapsed(false)} /> : null}{importedSession ? <b>{importedSession.title}</b> : null}</header>
           {importedSession ? <ImportedSession session={importedSession} /> : <p role="status">{copy.transfer.opening}</p>}
         </> : session === undefined ? (
           <>
-            <header className="crumb">
-              {collapsed ? (
-                <ExpandButton waiting={waitingCount} onClick={() => setCollapsed(false)} />
-              ) : null}
-            </header>
+            {collapsed ? <header className="crumb crumb-bare"><ExpandButton waiting={waitingCount} onClick={() => setCollapsed(false)} /></header> : null}
             <Home />
           </>
         ) : (
@@ -193,6 +197,7 @@ export function App() {
             <Composer sessionId={session.id} />
           </>
         )}
+        </ErrorBoundary>
       </main>
       {session&&workspace.cache.selection.area==="conversations"?<FileInspector key={session.id} sessionId={session.id}/>:null}
       {settingsOpen || settingsPage ? (

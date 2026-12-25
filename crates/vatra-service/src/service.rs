@@ -277,6 +277,10 @@ impl Service {
         self.shutdown.notify_one();
     }
 
+    pub(crate) fn source_dirs(&self) -> &SourceDirs {
+        &self.source_dirs
+    }
+
     pub async fn shutdown_requested(&self) {
         self.shutdown.notified().await;
     }

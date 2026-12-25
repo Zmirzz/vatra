@@ -40,7 +40,7 @@ export function ExtensionsPage() {
     return () => { live = false; off(); };
   }, [client]);
   const action = async (id: number, fn: () => Promise<unknown>) => { setBusy(id); setError(null); try { await fn(); } catch (caught) { setError((caught as Error).message); } finally { setBusy(null); } };
-  return <section className="transfer-page"><h3>{copy.transfer.extensions}</h3>
+  return <section className="transfer-page">
     {loading ? <p role="status">{copy.transfer.scanning}</p> : entries.length === 0 ? <p className="help">{copy.transfer.none}</p> : null}
     {error ? <p role="alert">{error}</p> : null}{login ? <p role="status">{login}</p> : null}
     {entries.length ? deps.filter((item) => !item.installed && item.purpose === "extensions").map((item) => <button key={item.id} type="button" onClick={() => setInstalling(item.id)}>{copy.deps.title.replace("{name}", item.name)}</button>) : null}

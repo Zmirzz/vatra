@@ -8,6 +8,10 @@ import { useAppStore } from "../state/store";
 type Text = { name: string; blurb: string };
 const textOf = (listing: MarketListing): Text => (copy.market.items as Record<string, Text>)[listing.id] ?? { name: listing.name, blurb: "" };
 
+/** Tools for everyday work come first; the ones only programmers need come last. */
+const ORDER = ["notion", "playwright", "github", "atlassian", "linear", "huggingface"];
+const rank = (id: string) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
+
 /** The market of connections: a short list of well-known tools to add with one click, for someone who has none yet. */
 export function MarketPage({ onManage }: { onManage?: () => void }) {
   const client = useClient();
@@ -49,11 +53,10 @@ export function MarketPage({ onManage }: { onManage?: () => void }) {
   };
 
   const needle = query.trim().toLowerCase();
-  const shown = listings.filter((listing) => { const text = textOf(listing); return !needle || `${text.name} ${text.blurb}`.toLowerCase().includes(needle); });
+  const shown = [...listings].sort((a, b) => rank(a.id) - rank(b.id)).filter((listing) => { const text = textOf(listing); return !needle || `${text.name} ${text.blurb}`.toLowerCase().includes(needle); });
 
   return (
     <section className="transfer-page market-page">
-      <h3>{copy.market.title}</h3>
       <p className="help">{copy.market.intro}</p>
       <label className="market-search">
         <Search size={14} aria-hidden="true" />

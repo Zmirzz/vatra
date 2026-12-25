@@ -10,7 +10,7 @@ export const pickerEn = {
   chat: { delete: "Delete conversation", confirm: "Delete this conversation for good? Its messages can't be brought back.", deleteNow: "Delete", keep: "Keep it", failed: "Couldn't delete it." },
   picker: {
     loading: "Loading available models\u2026", loadFailed: "Couldn't load these models. Close and reopen to try again.",
-    defaults: "Use provider defaults", automatic: "Default", effort: "Thinking effort",
+    defaults: "Back to the default model", automatic: "Default", effort: "Thinking effort",
     effortNames: { low: "Low", medium: "Medium", high: "High", xhigh: "Very high", max: "Maximum", minimal: "Minimal", none: "None" },
     label: "Model",
     search: "Search models…",
@@ -38,6 +38,7 @@ export const pickerEn = {
     claudeReady: "Claude Code is on this computer. Vatra will use your own sign-in.",
     claudeMissing: "Claude Code isn't installed on this computer yet. Install it, sign in once, then come back.",
     chatgptReady: "Codex is on this computer. Vatra will use the account you're signed in to there.",
+    chatgptConnector: "Codex is on this computer. Connecting it downloads a small free connector made by OpenAI and its partners.", chatgptConnecting: "Getting the connector ready. This can take a minute or two…", chatgptFailed: "The connector was downloaded but couldn't be found. Try again.", connect: "Connect", connecting: "Connecting…",
     chatgptMissing: "Codex isn't installed on this computer yet. Install it, sign in once, then come back.",
     alreadyAdded: "Already added",
     useAccount: "Add",
@@ -58,7 +59,7 @@ export const pickerEn = {
     addModel: "Add model",
     moreOptions: "More options",
     doneTitle: "Added",
-    doneBody: "Saved. One restart and it shows up in the list.",
+    doneBody: "It shows up in the list of models.",
   },
   market: {
     tab: "Connections",
@@ -133,7 +134,7 @@ export const pickerRo: typeof pickerEn = {
   chat: { delete: "Șterge conversația", confirm: "Ștergi definitiv această conversație? Mesajele ei nu mai pot fi aduse înapoi.", deleteNow: "Șterge", keep: "Las-o", failed: "Nu s-a putut șterge." },
   picker: {
     loading: "Se \u00eencarc\u0103 modelele disponibile\u2026", loadFailed: "Nu am putut \u00eenc\u0103rca modelele. \u00cenchide \u0219i redeschide pentru a re\u00eencerca.",
-    defaults: "Folose\u0219te set\u0103rile furnizorului", automatic: "Implicit", effort: "C\u00e2t s\u0103 g\u00e2ndeasc\u0103",
+    defaults: "Revino la modelul implicit", automatic: "Implicit", effort: "C\u00e2t s\u0103 g\u00e2ndeasc\u0103",
     effortNames: { low: "Pu\u021bin", medium: "Mediu", high: "Mult", xhigh: "Foarte mult", max: "Maxim", minimal: "Minim", none: "Deloc" },
     label: "Model",
     search: "Caută un model…",
@@ -161,6 +162,7 @@ export const pickerRo: typeof pickerEn = {
     claudeReady: "Claude Code este pe acest calculator. Vatra folosește conectarea ta.",
     claudeMissing: "Claude Code nu este încă instalat pe acest calculator. Instalează-l, conectează-te o dată, apoi revino.",
     chatgptReady: "Codex este pe acest calculator. Vatra folosește contul cu care te-ai conectat acolo.",
+    chatgptConnector: "Codex e pe acest calculator. La conectare se descarcă un mic conector gratuit, făcut de OpenAI și partenerii săi.", chatgptConnecting: "Se pregătește conectorul. Poate dura un minut sau două…", chatgptFailed: "Conectorul s-a descărcat, dar nu a fost găsit. Încearcă din nou.", connect: "Conectează", connecting: "Se conectează…",
     chatgptMissing: "Codex nu este încă instalat pe acest calculator. Instalează-l, conectează-te o dată, apoi revino.",
     alreadyAdded: "Deja adăugat",
     useAccount: "Adaugă",
@@ -181,7 +183,7 @@ export const pickerRo: typeof pickerEn = {
     addModel: "Adaugă modelul",
     moreOptions: "Mai multe opțiuni",
     doneTitle: "Adăugat",
-    doneBody: "Salvat. O repornire și apare în listă.",
+    doneBody: "Apare în lista de modele.",
   },
   market: {
     tab: "Conexiuni",

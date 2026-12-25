@@ -1,7 +1,8 @@
 import {Copy, Download, FileText, MessageSquare, Search, Square, Trash2} from "lucide-react";
 import {agentLabel} from "../../conversation/labels";
-import {useCallback, useEffect, useState, type FormEvent} from "react";
+import {useCallback, useEffect, useRef, useState, type FormEvent} from "react";
 import {useHubCopy} from "../../hub/copy";
+import {carriedQuestion, clearQuestion, useHubFocus} from "../../hub/focus";
 import {useMore} from "../../hub/moreCopy";
 import {formatWhen} from "../../hub/time";
 import {toast} from "../../hub/toast";
@@ -51,7 +52,8 @@ export function ResearchPage({onOpenSettings, focus}: {onOpenSettings: () => voi
   const [profile, setProfile] = useState<ResearchProfile | null>(null);
   const [runs, setRuns] = useState<ResearchSummary[] | null>(null);
   const [current, setCurrent] = useState<ResearchRun | null>(null);
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(carriedQuestion);
+  useEffect(clearQuestion, []);
   const [depth, setDepth] = useState("standard");
   const [agent, setAgent] = useState("");
   const [light, setLight] = useState<boolean | null>(null);
@@ -64,19 +66,25 @@ export function ResearchPage({onOpenSettings, focus}: {onOpenSettings: () => voi
   const [project, setProject] = useState("");
   const [discussAgent, setDiscussAgent] = useState("");
 
+  const wanted = useRef<number | null>(null);
   const lightOn = light ?? profile?.small_model ?? false;
 
   const loadList = useCallback(async () => {
     try { setRuns(await rpc.call<ResearchSummary[]>("research.list", {})); } catch { setError(t.loadError); setRuns([]); }
   }, [rpc, t]);
+  const accountsVersion = useHubFocus((state) => state.accountsVersion);
   const loadCurrent = useCallback(async (id: number) => {
-    try { setCurrent(await rpc.call<ResearchRun>("research.get", {id})); setPanel(null); } catch { setCurrent(null); }
+    wanted.current = id;
+    try {
+      const run = await rpc.call<ResearchRun>("research.get", {id});
+      if (wanted.current === id) setCurrent(run);
+    } catch { if (wanted.current === id) setCurrent(null); }
   }, [rpc]);
   useEffect(() => {
     void loadList();
     void rpc.call<{ready: boolean; providers: string[]}>("research.ready", {}).then(setReady).catch(() => setReady({ready: false, providers: []}));
     void rpc.call<ResearchProfile>("research.profile", {}).then(setProfile).catch(() => undefined);
-  }, [rpc, loadList]);
+  }, [rpc, loadList, accountsVersion]);
   useEffect(() => { if (focus) void loadCurrent(focus); }, [focus, loadCurrent]);
   useRefresh(rpc, ["research_changed"], () => { void loadList(); if (current) void loadCurrent(current.id); });
 

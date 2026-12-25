@@ -9,4 +9,4 @@ pub use generated::{
 pub use parse::{Parsed, parse_line};
 
 mod options;
-pub use options::probe_models;
+pub use options::{probe_models, probe_usage};

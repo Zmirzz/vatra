@@ -23,7 +23,7 @@ test("the app starts in English", () => {
 test("settings search finds pages by the controls they contain", async () => {
   render(<SettingsPage onClose={() => undefined} />);
   await userEvent.type(screen.getByRole("searchbox", { name: "Search settings" }), "shortcut");
-  expect(screen.getByRole("button", { name: "Appearance" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "General" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
   await userEvent.clear(screen.getByRole("searchbox", { name: "Search settings" }));
   expect(screen.getByRole("button", { name: "Import" })).toBeTruthy();
@@ -45,7 +45,8 @@ test("settings opens the import and extension pages", async () => {
   render(<ClientProvider client={service.client}><SettingsPage onClose={() => undefined} /></ClientProvider>);
   await userEvent.click(screen.getByRole("button", { name: "Import" }));
   expect(await screen.findByRole("heading", { name: "Bring over what you already have" })).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Extensions" }));
+  await userEvent.click(screen.getByRole("button", { name: "Tools" }));
+  await userEvent.click(screen.getByRole("button", { name: "From other apps" }));
   expect(await screen.findByText(/No extensions yet/)).toBeTruthy();
 });
 
@@ -94,7 +95,7 @@ test("changing a setting applies and saves it at once", async () => {
 
 test("recording a free shortcut saves it", async () => {
   render(<SettingsPage onClose={() => undefined} />);
-  const field = screen.getByRole("button", { name: /new session/i });
+  const field = screen.getByRole("button", { name: /new conversation/i });
   await userEvent.click(field);
   fireEvent.keyDown(field, { key: "y", ctrlKey: true, shiftKey: true });
   expect(loadPreferences().keybindings["session.new"]).toBe("mod+shift+y");
@@ -102,7 +103,7 @@ test("recording a free shortcut saves it", async () => {
 
 test("recording a taken shortcut warns and changes nothing", async () => {
   render(<SettingsPage onClose={() => undefined} />);
-  const field = screen.getByRole("button", { name: /new session/i });
+  const field = screen.getByRole("button", { name: /new conversation/i });
   await userEvent.click(field);
   fireEvent.keyDown(field, { key: ",", ctrlKey: true });
   expect(screen.getByRole("alert").textContent).toContain("Settings");
@@ -112,7 +113,7 @@ test("recording a taken shortcut warns and changes nothing", async () => {
 test("escape cancels recording, not the whole page", async () => {
   let closed = false;
   render(<SettingsPage onClose={() => { closed = true; }} />);
-  const field = screen.getByRole("button", { name: /new session/i });
+  const field = screen.getByRole("button", { name: /new conversation/i });
   await userEvent.click(field);
   fireEvent.keyDown(field, { key: "Escape" });
   expect(closed).toBe(false);

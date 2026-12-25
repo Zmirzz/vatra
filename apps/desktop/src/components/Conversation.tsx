@@ -169,9 +169,9 @@ export function Conversation() {
       <div className="column">
         <ExtensionNotice reasons={limited} />
         {blocks.map((block) => (
-          <div key={block.seq}>{renderBlock(block, agent)}</div>
+          <div key={block.seq} className="message" data-kind={block.kind}>{renderBlock(block, agent)}</div>
         ))}
-        {streamed !== "" ? <Markdown text={streamed} /> : null}
+        {streamed !== "" ? <div className="assistant"><Markdown text={streamed} /></div> : null}
         {problems.map((message) => (
           <div key={message} className="notice notice-warning">
             {message}

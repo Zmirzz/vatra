@@ -75,6 +75,17 @@ pub struct BuildRequest {
     pub options: TurnOptions,
 }
 
+/// How the limits of an account are read.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UsageSource {
+    /// The Claude Code program the person is signed in to.
+    Claude(PathBuf),
+    /// The Codex program the person is signed in to.
+    Codex(PathBuf),
+    /// Only the agent itself knows, and it answers `/status`.
+    Status(&'static str),
+}
+
 #[async_trait]
 pub trait AgentFactory: Send + Sync {
     fn names(&self) -> Vec<String>;
@@ -124,6 +135,8 @@ pub trait AgentFactory: Send + Sync {
     fn input_capabilities(&self,_name:&str,_model:Option<&str>)->crate::files::InputCapabilities {Default::default()}
     fn working_directory(&self,_session:i64,_project:Option<i64>,_path:Option<&Path>)->Option<PathBuf>{None}
     fn file_directory(&self,_session:i64)->Option<PathBuf>{None}
+    /// Where Vatra keeps the connectors it installs for other companies' assistants.
+    fn adapters_dir(&self) -> PathBuf { std::env::temp_dir().join("vatra").join("adapters") }
     fn subscription(&self, name: &str) -> bool {
         name == "claude"
     }
@@ -132,6 +145,10 @@ pub trait AgentFactory: Send + Sync {
         Err("This agent doesn't list models".into())
     }
     /// What an ACP agent prints for one of its own slash commands, such as `/status`. No model runs.
+    /// Where the limits of the account behind an agent can be read, when there are any.
+    fn usage_source(&self, _name: &str) -> Option<UsageSource> { None }
+    /// The names of variables that hold keys, which the programs asked about usage must not inherit.
+    fn private_env(&self) -> Vec<String> { Vec::new() }
     async fn agent_command(&self, _name: &str, _command: &str) -> Result<String, String> {
         Err("This agent can't run commands".into())
     }
@@ -656,6 +673,10 @@ impl ConfigAgents {
                     .env("MODEL_PROVIDER", "openai_chatgpt_plan");
                 command.env_remove("DEFAULT_AUTH_REQUEST");
             }));
+        } else if config.args.iter().any(|arg| Path::new(arg).starts_with(self.data_dir().join("adapters"))) {
+            // The connector Vatra installs comes without its own copy of Codex, so it runs the one on this computer.
+            let codex = crate::setup::find_codex().ok_or_else(|| "Codex wasn't found on this computer. Install it again, then try once more.".to_string())?;
+            config.child_setup = Some(vatra_acp::ChildSetup::new(move |command| { command.env("CODEX_PATH", &codex); }));
         }
         Ok(config)
     }
@@ -1036,6 +1057,7 @@ impl ConfigAgents {
 
 #[async_trait]
 impl AgentFactory for ConfigAgents {
+    fn adapters_dir(&self) -> PathBuf { self.data_dir().join("adapters") }
     fn file_directory(&self,session:i64)->Option<PathBuf>{Some(self.data_dir().join("files").join(session.to_string()))}
     fn input_capabilities(&self,name:&str,picked:Option<&str>)->crate::files::InputCapabilities {
         let mut caps=crate::files::InputCapabilities::default();
@@ -1420,6 +1442,20 @@ impl AgentFactory for ConfigAgents {
         let config = self.acp_ready_config(&request).await?;
         serde_json::to_value(vatra_acp::probe_options(&config).await?).map_err(|_| "Could not read agent options".into())
     }
+    fn usage_source(&self, name: &str) -> Option<UsageSource> {
+        let provider = self.picker_identity(name)?.0;
+        match self.find(name).ok()? {
+            AgentConfig::Claude { binary } => Some(UsageSource::Claude(binary.clone())),
+            // On the ChatGPT account connected in Vatra, the Codex on this computer would answer for another account.
+            AgentConfig::Acp { chatgpt_plan: true, .. } => Some(UsageSource::Status("codex")),
+            AgentConfig::Acp { codex_binary, .. } if provider == "openai" => {
+                Some(codex_binary.clone().or_else(crate::setup::find_codex).map_or(UsageSource::Status("codex"), UsageSource::Codex))
+            }
+            AgentConfig::Acp { .. } if provider == "antigravity" => Some(UsageSource::Status("antigravity")),
+            _ => None,
+        }
+    }
+    fn private_env(&self) -> Vec<String> { self.hidden_env() }
     async fn agent_command(&self, name: &str, command: &str) -> Result<String, String> {
         if !matches!(self.find(name)?, AgentConfig::Acp { .. }) {
             return Err("This agent can't run commands".into());
