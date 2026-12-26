@@ -13,6 +13,7 @@ import { useMore } from "../hub/moreCopy";
 import { openConversation, showConversations } from "../workspace/openConversation";
 import { Mark } from "./Mark";
 import { UsageMeter } from "./UsageMeter";
+import { VoiceButton } from "./VoiceControl";
 import {WorkspaceNav} from "./workspace/WorkspaceNav";
 import {useWorkspace} from "../workspace/store";
 
@@ -257,6 +258,7 @@ export function Sidebar({ onOpenSettings, onCollapse, onOpenPalette }: Props) {
         ) : null}
         {orphans.length > 0 ? <Area id={0} name={copy.defaultProject} sessions={orphans} /> : null}
       </div>
+      <VoiceButton />
       <UsageMeter />
       <footer className="side-foot">
         <button type="button" className="side-settings" onClick={onOpenSettings}>

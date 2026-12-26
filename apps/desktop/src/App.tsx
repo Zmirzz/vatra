@@ -23,6 +23,8 @@ import {fileCopy} from "./files/copy";
 import "./files/files.css";
 import {flushConversationState,hasUnsavedConversationState} from "./files/persistence";
 import { useLimitsKeeper } from "./hub/limits";
+import { useVoiceKeeper } from "./hub/voice";
+import { VoiceDialog } from "./components/VoiceControl";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { showConversations } from "./workspace/openConversation";
 import { StartupUpdatePrompt } from "./components/StartupUpdatePrompt";
@@ -40,6 +42,7 @@ export function App() {
   const workspace=useWorkspace();
   const client = useClient();
   useLimitsKeeper();
+  useVoiceKeeper();
   const importedSession = useAppStore((state) => state.importedSession);
   const openingImportedId = useAppStore((state) => state.openingImportedId);
   const session = useAppStore((state) => state.sessions.find((candidate) => candidate.id === state.activeSessionId));
@@ -210,6 +213,7 @@ export function App() {
         />
       ) : null}
       {paletteOpen ? <CommandPalette onClose={() => setPaletteOpen(false)} /> : null}
+      <VoiceDialog />
       <ToastHost />
       <StartupUpdatePrompt suspended={setupChecking || setupRequested || !!setup || settingsOpen || !!settingsPage || paletteOpen} />
       {setup ? <Onboarding sources={setup.sources} onDone={() => { setSetup(null); useAppStore.setState({ setupRequested: false }); }} /> : null}

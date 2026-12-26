@@ -1,0 +1,22 @@
+/* The app draws its own window frame. Pages leave room for the buttons in the top right corner. */
+.window-controls { display: none; }
+[data-own-frame] {
+  --controls-width: 138px;
+  --controls-height: 36px;
+}
+[data-own-frame] .window-controls { position: fixed; z-index: 1000; top: 0; right: 0; display: flex; height: var(--controls-height); }
+.window-controls button { display: grid; place-items: center; width: 46px; height: 100%; color: var(--text-secondary); }
+.window-controls button:hover { background: var(--hover); color: var(--text-primary); }
+.window-controls .window-close:hover { background: #c42b1c; color: #fff; }
+.window-controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.window-controls svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible; }
+
+/* In a conversation they are part of its header, unless the files are open beside it. */
+[data-own-frame] .crumb:not(.crumb-bare), [data-own-frame] .workspace-compact-nav { padding-right: calc(var(--controls-width) + 10px); }
+[data-own-frame] .app:has(.file-inspector) .crumb { padding-right: 24px; }
+/* The embroidered hem ends before them, after a whole repeat of its pattern (56px). */
+[data-own-frame] .stitch-band { width: round(down, calc(100% - var(--controls-width)), 56px); }
+/* Other pages start below them, on the same background, so there is no bar to see. */
+[data-own-frame] .main > .workspace-shell:first-child, [data-own-frame] .file-inspector { padding-top: var(--controls-height); }
+[data-own-frame] .settings-body { margin-top: var(--controls-height); padding-top: 16px; }
+[data-own-frame] .workspace-agent { padding-top: calc(var(--controls-height) + 8px); }

@@ -129,6 +129,7 @@ fn runs_long(text: &str) -> bool {
                     | "mcp.registry_config"
                     | "deps.status"
                     | "deps.install"
+                    | "voice.status" | "voice.models" | "voice.install" | "voice.start" | "voice.stop" | "voice.remove"
                     | "parity.run"
                     | "parity.native"
             )
@@ -782,6 +783,7 @@ async fn dispatch(service: &Arc<Service>, method: &str, params: Value) -> RpcRes
         "parity.tasks" | "parity.run" | "parity.native" | "parity.results" | "parity.export" => crate::parity::handle(service,method,params).await,
         "onboarding.state" => Ok(json!({"done":store.app_setting("onboarding.done").map_err(internal)?.as_deref()==Some("true"),"sources":service.has_import_sources()})),
         "onboarding.done" => { store.set_app_setting("onboarding.done",Some("true")).map_err(internal)?; Ok(json!({})) },
+        method if method.starts_with("voice.") => crate::voice::handle(service, method, params).await,
         "deps.status" | "deps.install" => crate::deps::handle(service, method, params).await,
         method if method.starts_with("models.") || matches!(method, "hardware.get" | "llama.status" | "hf.status" | "hf.set_token") => {
             crate::models::rpc::handle(service, method, params).await

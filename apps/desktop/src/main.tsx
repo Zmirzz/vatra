@@ -9,6 +9,9 @@ import { applyPreferences, loadPreferences, systemPrefersDark, usePreferences } 
 import { attachClient } from "./state/store";
 import "./styles.css";
 import {attachConversationPersistence} from "./files/persistence";
+import { WindowControls } from "./window/WindowControls";
+import "./window/window.css";
+import { VoiceBar } from "./window/VoiceBar";
 
 // Applied before the first paint, so the window doesn't flash the wrong theme.
 applyPreferences(loadPreferences(), document.documentElement, systemPrefersDark());
@@ -16,10 +19,24 @@ window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", (
   applyPreferences(usePreferences.getState().preferences, document.documentElement, systemPrefersDark());
 });
 
+/** The bar of voice control is a window of its own that shows only that. */
+const isBar = location.search.includes("voice");
+if (isBar) document.documentElement.dataset.voiceBar = "";
+else if ("__TAURI_INTERNALS__" in window) {
+  document.documentElement.dataset.ownFrame = "";
+  const frame = document.body.appendChild(document.createElement("div"));
+  createRoot(frame).render(<WindowControls />);
+}
+
 const root = createRoot(document.getElementById("root") as HTMLElement);
 
 connect()
   .then((client) => {
+    if (isBar) {
+      client.connect();
+      root.render(<VoiceBar client={client} />);
+      return;
+    }
     attachClient(client);
     attachConversationPersistence(client);
     client.connect();

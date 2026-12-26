@@ -1544,3 +1544,30 @@ summary { cursor: pointer; }
 .usage-line[data-level="critical"] b { color: var(--danger); }
 @media (prefers-reduced-motion: no-preference) { svg[data-busy="true"] { animation: usage-turn 1s linear infinite; } }
 @keyframes usage-turn { to { transform: rotate(360deg); } }
+
+/* Voice control */
+.voice-row { display: flex; align-items: center; gap: 2px; margin: 0 12px; border-radius: 12px; }
+.voice-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 8px 12px; border-radius: 12px; font-weight: 550; color: var(--text-secondary); text-align: left; }
+.voice-toggle:hover { background: var(--hover); color: var(--text-primary); }
+.voice-toggle small { margin-left: auto; font-size: .9rem; }
+.voice-row[data-on="true"] { background: var(--selected); }
+.voice-row[data-on="true"] .voice-toggle { color: var(--text-primary); }
+.voice-row[data-on="true"] .voice-toggle svg { color: var(--accent); }
+.voice-dialog { width: min(520px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow-y: auto; padding: 24px; }
+.voice-dialog h3 { margin: 4px 0 0; font-size: 1rem; font-weight: 600; }
+.voice-dialog ul { list-style: disc; margin: 0; padding-left: 20px; display: grid; gap: 7px; }
+.voice-dialog [role="alert"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.voice-remove { margin-right: auto; }
+.voice-dialog .voice-help { margin-top: -6px; font-size: .9rem; }
+.voice-dialog .voice-use { align-self: flex-start; }
+.voice-dialog progress { width: 100%; accent-color: var(--accent); }
+.voice-ways { display: grid; gap: 9px; }
+.voice-ways > button { display: flex; align-items: center; gap: 13px; padding: 13px 15px; border: 1px solid var(--border-strong); border-radius: 14px; text-align: left; }
+.voice-ways > button:hover:not(:disabled) { background: var(--hover); }
+.voice-ways > button[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.voice-ways > button svg { flex: none; color: var(--accent); }
+.voice-ways > button span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.voice-ways > button b { font-weight: 600; }
+.voice-ways > button small { font-size: .93rem; color: var(--text-secondary); }
+.voice-ways > button em { flex: none; max-width: 8em; font-style: normal; font-size: .9rem; text-align: right; color: var(--text-secondary); }
+.voice-tag { display: inline-block; margin-left: 6px; padding: 2px 9px; border: 1px solid var(--accent); border-radius: 99px; color: var(--accent); font-size: .85rem; font-weight: 550; letter-spacing: 0; vertical-align: 2px; }

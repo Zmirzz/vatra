@@ -8,6 +8,9 @@ fn workspace_close_and_file_dialog_commands_are_authorized() {
     for command in [
         "core:window:allow-close",
         "core:window:allow-destroy",
+        "core:window:allow-minimize",
+        "core:window:allow-toggle-maximize",
+        "core:window:allow-start-dragging",
         "dialog:allow-open",
         "dialog:allow-save",
     ] {
