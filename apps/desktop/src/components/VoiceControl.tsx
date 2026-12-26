@@ -1,13 +1,12 @@
-import {Mic, Settings2} from "lucide-react";
+import {Cloud, Laptop, Mic, Settings2} from "lucide-react";
 import {useEffect, useState} from "react";
 import {toast} from "../hub/toast";
-import {askVoice, chosenAgent, toggleVoice, useVoice} from "../hub/voice";
+import {LOCAL, askVoice, chosenAgent, toggleVoice, useVoice} from "../hub/voice";
 import {useVoiceCopy} from "../hub/voiceCopy";
 import {useClient} from "../rpc/context";
-import type {InstalledModel, LlamaStatus, ModelDownloadNotice, Suggestion} from "../rpc/types";
 import {useAppStore} from "../state/store";
-import {DependencyDialog} from "./DependencyDialog";
-import {DownloadProgress} from "./LocalAi";
+
+const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 
 /** One press turns voice control on or off. The first press explains it and sets it up. */
 export function VoiceButton() {
@@ -27,58 +26,6 @@ export function VoiceButton() {
           <Settings2 size={16} aria-hidden="true" />
         </button>
       ) : null}
-    </div>
-  );
-}
-
-/** The local model that does this best while staying quick here; not the general suggestion of the models page. Gone once it is here. */
-function LocalSuggestion({onReady}: {onReady: (agent: string) => void}) {
-  const t = useVoiceCopy();
-  const client = useClient();
-  const [item, setItem] = useState<Suggestion | null>(null);
-  const [notice, setNotice] = useState<ModelDownloadNotice | null>(null);
-  const [getting, setGetting] = useState(false);
-  const [needsEngine, setNeedsEngine] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    Promise.all([client.call<Suggestion | null>("voice.suggest", {}), client.call<InstalledModel[]>("models.installed", {})]).then(([best, have]) => {
-      if (live && best?.repo && !have?.some((model) => model.repo === best.repo && !model.missing)) setItem(best);
-    }).catch(() => undefined);
-    const off = client.on((event) => { if (event.method === "model_download") setNotice(event.params.state === "progress" ? event.params : null); });
-    return () => { live = false; off(); };
-  }, [client]);
-  if (!item) return null;
-
-  const name = item.family;
-  const download = async () => {
-    setGetting(true); setError(null);
-    try {
-      await client.call("models.download", {repo: item.repo, variant: item.variant, mmproj: true});
-      const have = await client.call<InstalledModel[]>("models.installed", {});
-      const agents = await client.call<string[]>("agents.list", {});
-      if (agents) useAppStore.setState({agents});
-      await askVoice(client, "status");
-      const added = have.find((model) => model.repo === item.repo);
-      setItem(null);
-      if (added) onReady(added.agent);
-    } catch (caught) {
-      const why = (caught as Error).message;
-      if (!/cancell?ed/i.test(why)) setError(why);
-    } finally { setGetting(false); setNotice(null); }
-  };
-  const get = async () => {
-    const engine = await client.call<LlamaStatus>("llama.status", {}).catch(() => null);
-    if (engine && !engine.installed) setNeedsEngine(true); else void download();
-  };
-  return (
-    <div className="voice-suggestion">
-      {getting || notice ? <DownloadProgress name={name} notice={notice} /> : <>
-        <div><b>{t.suggest(name)}</b><p>{t.suggestHelp}</p></div>
-        <button type="button" onClick={() => void get()}>{t.get((item.size / 1024 ** 3).toFixed(1))}</button>
-      </>}
-      {error ? <p role="alert">{error}</p> : null}
-      {needsEngine ? <DependencyDialog id="ggml.llamacpp" onClose={(done) => { setNeedsEngine(false); if (done) void download(); }} /> : null}
     </div>
   );
 }
@@ -107,11 +54,12 @@ function ModelField({agent, value, suggested, onChange}: {agent: string; value: 
 export function VoiceDialog() {
   const t = useVoiceCopy();
   const client = useClient();
-  const {status, open, line, error} = useVoice();
+  const {status, open, progress, error} = useVoice();
+  const [where, setWhere] = useState<"here" | "online" | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
-  useEffect(() => { setSure(false); setPicked(null); setTyped(null); }, [open]);
+  useEffect(() => { setSure(false); setWhere(null); setPicked(null); setTyped(null); }, [open]);
   const close = () => useVoice.setState({open: false, error: null});
   useEffect(() => {
     if (!open) return;
@@ -121,12 +69,14 @@ export function VoiceDialog() {
   }, [open]);
   if (!open || !status) return null;
 
-  const {phase, installed, choices} = status;
-  const agent = choices.find((choice) => choice.agent === picked)?.agent ?? chosenAgent(status) ?? choices[0]?.agent ?? null;
-  const choice = choices.find((candidate) => candidate.agent === agent);
-  const local = choice?.local;
-  const model = typed ?? (agent === status.agent && status.model ? status.model : choice?.suggested ?? choice?.model ?? "");
-  const start = async () => { if (await askVoice(client, "start", {agent, model: local ? null : model.trim() || null})) close(); };
+  const {phase, installed, choices, local, sizes} = status;
+  const last = chosenAgent(status);
+  const here = where ? where === "here" : last ? last === LOCAL : local.possible;
+  const choice = choices.find((candidate) => candidate.agent === (picked ?? last)) ?? choices[0];
+  const model = typed ?? (choice && choice.agent === status.agent && status.model ? status.model : choice?.suggested ?? choice?.model ?? "");
+  const usable = here ? local.possible : Boolean(choice);
+  const ready = here ? local.installed : installed;
+  const start = async () => { if (await askVoice(client, "start", here ? {agent: LOCAL, model: null} : {agent: choice.agent, model: model.trim() || null})) close(); };
   const remove = async () => { if (await askVoice(client, "remove")) { close(); toast(t.removed); } };
   const addAi = () => { close(); useAppStore.setState({settingsPage: "agents"}); };
 
@@ -135,34 +85,46 @@ export function VoiceDialog() {
       <div role="dialog" aria-modal="true" aria-labelledby="voice-title" className="dialog voice-dialog">
         <h2 id="voice-title">{t.name}</h2>
         {phase === "installing" ? <>
-          <p role="status">{t.settingUp}</p>
-          {line ? <p className="voice-line">{line}</p> : null}
+          <p>{t.settingUp}</p>
+          <progress max={1} value={progress ? progress.bytes / Math.max(1, progress.total) : 0} aria-label={t.settingUp} />
+          <p role="status">{!progress ? t.starting : progress.bytes >= progress.total ? t.unpacking : t.progress(gb(progress.bytes), gb(progress.total))}</p>
         </> : phase === "on" ? <p>{t.isOn}</p> : <>
           <p>{t.intro}</p>
-          {!installed ? <>
-            <h3>{t.know}</h3>
-            <ul>{t.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
-            <p>{t.size}</p>
+          <div className="voice-ways" role="radiogroup" aria-label={t.who}>
+            <h3>{t.who}</h3>
+            <button type="button" role="radio" aria-checked={here} disabled={!local.possible} onClick={() => setWhere("here")}>
+              <Laptop size={20} aria-hidden="true" />
+              <span><b>{t.here}</b><small>{local.possible ? t.hereHelp : t.hereMissing}</small></span>
+              {local.possible ? <em>{local.installed ? t.ready : t.download(gb(sizes.local))}</em> : null}
+            </button>
+            <button type="button" role="radio" aria-checked={!here} onClick={() => setWhere("online")}>
+              <Cloud size={20} aria-hidden="true" />
+              <span><b>{t.online}</b><small>{choices.length ? t.onlineHelp : t.onlineMissing}</small></span>
+              <em>{installed ? t.ready : t.download(gb(sizes.online))}</em>
+            </button>
+          </div>
+          {!here && choice ? <>
+            {choices.length > 1 ? (
+              <label>{t.ai}
+                <select value={choice.agent} onChange={(event) => { setPicked(event.target.value); setTyped(null); }}>
+                  {choices.map((candidate) => <option key={candidate.agent} value={candidate.agent}>{candidate.agent}</option>)}
+                </select>
+              </label>
+            ) : null}
+            <ModelField agent={choice.agent} value={model} suggested={choice.suggested} onChange={setTyped} />
           </> : null}
-          {choices.length === 0 ? <p>{t.noAi}</p> : installed ? <>
-            <label>{t.chooseAi}
-              <select value={agent ?? ""} disabled={phase !== "off"} onChange={(event) => { setPicked(event.target.value); setTyped(null); }}>
-                {choices.map((choice) => <option key={choice.agent} value={choice.agent}>{choice.local ? `${choice.model} (${t.local})` : choice.agent}</option>)}
-              </select>
-            </label>
-            {local ? <p>{t.localNote}</p> : agent ? <ModelField agent={agent} value={model} suggested={choice?.suggested} onChange={setTyped} /> : null}
-          </> : null}
-          {phase === "off" && (installed || choices.length === 0) ? <LocalSuggestion onReady={(added) => { setPicked(added); setTyped(null); }} /> : null}
+          {!ready ? <><h3>{t.know}</h3><ul>{t.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul></> : null}
         </>}
         {error ? <div role="alert">{error}</div> : null}
         <div className="dialog-actions">
-          {installed && phase === "off" ? <button type="button" className="quiet voice-remove" title={t.removeHelp} onClick={() => (sure ? void remove() : setSure(true))}>{sure ? t.removeSure : t.remove}</button> : null}
+          {installed && phase === "off" ? <button type="button" className="quiet voice-remove" onClick={() => (sure ? void remove() : setSure(true))}>{sure ? t.removeSure : t.remove}</button> : null}
+          {phase === "installing" ? <button type="button" className="quiet voice-remove" onClick={() => void client.call("voice.cancel", {}).catch(() => undefined)}>{t.stopDownload}</button> : null}
           <button type="button" className="quiet" onClick={close}>{phase === "installing" ? t.hide : phase === "off" ? t.cancel : t.close}</button>
           {phase === "on" ? <button type="button" className="primary" onClick={() => void askVoice(client, "stop").then((ok) => { if (ok) close(); })}>{t.turnOff}</button>
             : phase === "installing" ? null
-            : choices.length === 0 ? <button type="button" className="primary" onClick={addAi}>{t.addAi}</button>
-            : installed ? <button type="button" className="primary" disabled={phase === "starting"} onClick={() => void start()}>{phase === "starting" ? t.starting : t.turnOn}</button>
-            : <button type="button" className="primary" onClick={() => void askVoice(client, "install", {consent: true})}>{t.setUp}</button>}
+            : !usable ? <button type="button" className="primary" onClick={addAi}>{t.addAi}</button>
+            : ready ? <button type="button" className="primary" disabled={phase === "starting"} onClick={() => void start()}>{phase === "starting" ? t.starting : t.turnOn}</button>
+            : <button type="button" className="primary" onClick={() => void askVoice(client, "install", {consent: true, local: here})}>{t.setUp}</button>}
         </div>
       </div>
     </div>

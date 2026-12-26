@@ -171,9 +171,13 @@ pub trait AgentFactory: Send + Sync {
         Err(format!("`{name}` can't be checked here"))
     }
     /// Whether checking this agent sends requests a provider may charge for.
-    /// The address, model and key voice control talks to.
-    async fn voice_model(&self, name: &str) -> Result<crate::voice::VoiceModel, String> {
-        Err(format!("`{name}` can't drive voice control"))
+    /// One quick answer for voice control, from the agent's own model or another one of the same service.
+    async fn voice_choose(&self, name: &str, _model: Option<&str>, _system: &str, _user: &str) -> Result<String, String> {
+        Err(format!("`{name}` can't be used for voice control"))
+    }
+    /// The models the service behind an agent offers.
+    async fn voice_models(&self, _name: &str) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
     }
     fn check_costs(&self, _name: &str) -> bool {
         true
@@ -1333,27 +1337,38 @@ impl AgentFactory for ConfigAgents {
             .collect()
     }
 
-    async fn voice_model(&self, name: &str) -> Result<crate::voice::VoiceModel, String> {
-        let (config, guard) = match self.local_agent(name).await? {
-            Some((config, guard, _)) => (config, Some(guard)),
-            None => (self.find(name)?.clone(), None),
+    async fn voice_choose(&self, name: &str, model: Option<&str>, system: &str, user: &str) -> Result<String, String> {
+        let driver = self.driver_for(name, self.find(name)?, model)?;
+        let request = vatra_engine::model::ModelRequest {
+            messages: vec![
+                vatra_engine::model::Message::System { text: system.into() },
+                vatra_engine::model::Message::User { text: user.into(), images: vec![] },
+            ],
+            tools: vec![],
+            effort: None,
         };
-        let AgentConfig::Model { base_url, model, api_key_env, driver, api_key, .. } = config else {
-            return Err(format!("`{name}` runs through its own program, so voice control can't use it. Choose another AI."));
+        let mut ignore = |_: &str| {};
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(20), driver.stream(&request, &mut ignore));
+        let completion = answer.await.map_err(|_| "The AI took too long to answer.")?.map_err(|error| error.to_string())?;
+        completion.text.ok_or_else(|| "The AI gave no answer.".into())
+    }
+
+    /// Asked with the person's own key, and only at that key's own address.
+    async fn voice_models(&self, name: &str) -> Result<Vec<String>, String> {
+        let AgentConfig::Model { base_url, api_key_env, driver, api_key, .. } = self.find(name)? else { return Ok(Vec::new()) };
+        let key = api_key.clone().or_else(|| api_key_env.as_ref().and_then(|variable| std::env::var(variable).ok())).unwrap_or_default();
+        let base = base_url.as_deref().unwrap_or(DEFAULT_BASE_URL).trim_end_matches('/');
+        let client = reqwest::Client::new();
+        let request = match driver.as_deref() {
+            Some("anthropic") => client.get(format!("{}/v1/models?limit=1000", base.trim_end_matches("/v1"))).header("x-api-key", key).header("anthropic-version", "2023-06-01"),
+            _ if key.is_empty() => client.get(format!("{base}/models")),
+            _ => client.get(format!("{base}/models")).bearer_auth(key),
         };
-        let api_key = match (api_key, api_key_env) {
-            (Some(key), _) => Some(key),
-            (None, Some(variable)) => Some(std::env::var(&variable).map_err(|_| format!("environment variable `{variable}` isn't set"))?),
-            (None, None) => None,
-        };
-        Ok(crate::voice::VoiceModel {
-            driver: driver.unwrap_or_else(|| "openai".into()),
-            base_url: base_url.unwrap_or_else(|| DEFAULT_BASE_URL.into()),
-            model,
-            api_key,
-            local: guard.is_some(),
-            guard,
-        })
+        let reply = request.timeout(std::time::Duration::from_secs(20)).send().await.and_then(|reply| reply.error_for_status()).map_err(|error| error.without_url().to_string())?;
+        let body: serde_json::Value = reply.json().await.map_err(|error| error.without_url().to_string())?;
+        let mut names: Vec<String> = body["data"].as_array().into_iter().flatten().filter_map(|row| row["id"].as_str()).map(String::from).collect();
+        names.sort();
+        Ok(names)
     }
 
     fn check_costs(&self, name: &str) -> bool {

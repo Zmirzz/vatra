@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::estimate::{Estimate, Fit, GIB, GPU_MARGIN, MemoryBudget, estimate};
+use crate::estimate::{Estimate, Fit, GIB, MemoryBudget, estimate};
 use crate::gguf::ModelFacts;
 use crate::variant::{Variant, is_low_quant, quality_rank};
 
@@ -177,55 +177,4 @@ fn fit_rank(fit: Fit) -> u8 {
         Fit::Split | Fit::CpuOnly => 1,
         Fit::TooLarge => 2,
     }
-}
-
-/// Context voice control needs: its instructions, the controls of a window and the last steps.
-pub const VOICE_CTX: u32 = 16_384;
-
-/// A model for voice control. The list is separate from the general one, because here a model must answer at once
-/// and carry out steps exactly; how well it chats or writes doesn't count.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VoiceEntry {
-    pub family: String,
-    pub repo: String,
-    /// Graphics memory it was measured to use, for a model that keeps part of its file in ordinary memory by design.
-    #[serde(default)]
-    pub card_gib: Option<f64>,
-    pub note: String,
-}
-
-/// The models for voice control, the one that carries out steps best first. How they were compared is in
-/// `docs/voice-models.md`.
-pub fn voice_builtin() -> Vec<VoiceEntry> {
-    serde_json::from_str(include_str!("../data/voice-suggestions.json")).expect("bundled voice-suggestions.json is valid")
-}
-
-/// The first model of `list` that fits on the graphics card whole. One that spills into ordinary memory reads the
-/// screen again too slowly after every step, so without a fit there is no suggestion.
-/// A smaller quantization is taken on purpose, since it is faster and leaves room for the pictures part.
-pub fn suggest_voice(budget: &MemoryBudget, list: &[VoiceEntry], variants: &Lookup) -> Option<Suggestion> {
-    list.iter().find_map(|entry| {
-        let (found, facts) = variants(&entry.repo)?;
-        let picked = ["Q4_K_M", "UD-Q4_K_M", "UD-Q4_K_XL"].iter().find_map(|name| found.iter().find(|v| v.name.eq_ignore_ascii_case(name)))?;
-        let pictures = picked.mmproj.first().map_or(0, |file| file.size);
-        let mut estimate = estimate(picked.size.saturating_add(pictures), facts.as_ref(), VOICE_CTX, budget);
-        if let Some(measured) = entry.card_gib {
-            estimate.needed = (measured * GIB as f64) as u64;
-            if budget.vram_free.is_some_and(|free| estimate.needed + GPU_MARGIN <= free) {
-                estimate.fit = Fit::Gpu;
-            }
-        }
-        (estimate.fit == Fit::Gpu).then(|| Suggestion {
-            family: entry.family.clone(),
-            repo: entry.repo.clone(),
-            variant: picked.name.clone(),
-            size: picked.size.saturating_add(pictures),
-            estimate,
-            alternatives: Vec::new(),
-            unlock_vram_gib: None,
-            low_quality: false,
-            note: entry.note.clone(),
-        })
-    })
 }

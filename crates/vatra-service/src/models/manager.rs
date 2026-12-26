@@ -256,15 +256,6 @@ impl ModelManager {
         suggest::suggest(task, &budget, &list, &|repo| found.get(repo).cloned())
     }
 
-    /// The model for voice control on this machine, chosen for speed and for carrying out steps.
-    pub async fn suggest_voice(&self) -> Option<Suggestion> {
-        let list = suggest::voice_builtin();
-        let budget = self.budget().await;
-        let repos: Vec<String> = list.iter().map(|entry| entry.repo.clone()).collect();
-        let found = self.look_up(&repos).await;
-        suggest::suggest_voice(&budget, &list, &|repo| found.get(repo).cloned())
-    }
-
     /// The variants of each repo and the facts of one of its files. A repo that can't be read is left out.
     async fn look_up(&self, repos: &[String]) -> HashMap<String, (Vec<Variant>, Option<ModelFacts>)> {
         let fetched = futures_util::future::join_all(repos.iter().map(|repo| async move {

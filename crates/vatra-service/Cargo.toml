@@ -36,6 +36,7 @@ vatra-extensions = { path = "../vatra-extensions" }
 vatra-import = { path = "../vatra-import" }
 vatra-models = { path = "../vatra-models" }
 vatra-parity = { path = "../vatra-parity" }
+vatra-voice = { path = "../vatra-voice" }
 tempfile.workspace = true
 zip.workspace = true
 

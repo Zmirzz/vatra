@@ -1,4 +1,5 @@
 mod launcher;
+mod voice_bar;
 
 use std::path::PathBuf;
 
@@ -141,6 +142,7 @@ pub fn run() {
         .manage(profile)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             // Closing keeps reminders alive, so the window hides and the service keeps running.
@@ -181,7 +183,7 @@ pub fn run() {
                 .build(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![connection_info, update_status, install_update, set_tray_labels, quit_app,open_managed_file,open_skill_source])
+        .invoke_handler(tauri::generate_handler![connection_info, update_status, install_update, set_tray_labels, quit_app,open_managed_file,open_skill_source,voice_bar::voice_bar,voice_bar::voice_bar_height,voice_bar::voice_bar_escape])
         .run(tauri::generate_context!())
         .expect("Vatra couldn't start");
 }

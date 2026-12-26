@@ -1557,10 +1557,16 @@ summary { cursor: pointer; }
 .voice-dialog h3 { margin: 4px 0 0; font-size: 1rem; font-weight: 600; }
 .voice-dialog ul { list-style: disc; margin: 0; padding-left: 20px; display: grid; gap: 7px; }
 .voice-dialog [role="alert"] { white-space: pre-wrap; overflow-wrap: anywhere; }
-.voice-line { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice-remove { margin-right: auto; }
 .voice-dialog .voice-help { margin-top: -6px; font-size: .9rem; }
-.voice-suggestion { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: 14px; }
-.voice-suggestion > button { justify-self: start; }
-.voice-suggestion .download-card { border: 0; padding: 0; background: none; }
 .voice-dialog .voice-use { align-self: flex-start; }
+.voice-dialog progress { width: 100%; accent-color: var(--accent); }
+.voice-ways { display: grid; gap: 9px; }
+.voice-ways > button { display: flex; align-items: center; gap: 13px; padding: 13px 15px; border: 1px solid var(--border-strong); border-radius: 14px; text-align: left; }
+.voice-ways > button:hover:not(:disabled) { background: var(--hover); }
+.voice-ways > button[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.voice-ways > button svg { flex: none; color: var(--accent); }
+.voice-ways > button span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.voice-ways > button b { font-weight: 600; }
+.voice-ways > button small { font-size: .93rem; color: var(--text-secondary); }
+.voice-ways > button em { flex: none; max-width: 8em; font-style: normal; font-size: .9rem; text-align: right; color: var(--text-secondary); }

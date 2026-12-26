@@ -1,38 +1,40 @@
-# Local models for voice control
+# Voice control
 
-The suggestion in the voice control window has its own list, `crates/vatra-models/data/voice-suggestions.json`. It is
-not the list of the models page: here a model must answer at once and carry out steps exactly.
+Vatra's own code: `crates/vatra-voice` (fixed rules, microphone, reading and pressing what is on the screen) and
+`crates/vatra-service/src/voice` (setup, hearing and deciding, the conversation). The bar is
+`apps/desktop/src/window/VoiceBar.tsx`. An earlier version was built on ZeroDive; nothing of it is left.
 
-## How it is chosen
+## What happens with a sentence
 
-The first model of the list that fits on the graphics card whole, with its pictures part, and 1 GB to spare. No fit, no
-suggestion. Local models run without thinking first.
+1. A voice detector cuts the sentence out of the sound. Nothing is written to the disk.
+2. Qwen3-ASR 0.6B turns it into words, on the processor. It is told the names on the screen, so it expects them.
+3. Fixed rules carry out what is certain: sites, programs, dictating, keys, scrolling, closing.
+4. Otherwise Windows UI Automation lists the controls of the window in front, and the decision model gives each one a
+   probability. At 60% it presses, between 25% and 60% it asks, below that it says it isn't sure.
+5. It looks again. A separate yes/no question tells whether something is left to do; later steps need 75%.
 
-## Measured on 2026-12-26
+Closing buttons are not even offered unless the person spoke of closing. Buying and deleting are always confirmed;
+sending, posting and the like when the person's words don't name them (`safety.rs`).
 
-RTX 5060 8 GB, llama.cpp build 12019, 4-bit files, thinking off, no pictures. The 43 made-up screens of
-`bench/choices.py` in ZeroDive (commit fd49900), one at a time; nothing is clicked. "Right" is the first plan only:
-in use the bar also checks each step and tries again. ZeroDive was tuned on these cases, so expect less on others.
+## Which models, and why (2026-12-26, RTX 5060 8 GB, llama.cpp b13721)
 
-| Model | Right | Middle time for a whole plan |
+One step for a spoken request, with the real controls of YouTube, Wikipedia, GitHub and BBC News, 45 requests:
+
+| Model | Right | Middle time |
 |---|---:|---:|
-| Nemotron 3.5 Bolt E4B | 104/129 (81%) | 0.38 s |
-| Qwen3.5 4B | 94/129 (73%) | 0.26 s |
-| Gemma 4 E4B | 90/129 (70%) | 0.29 s |
-| Qwen3.5 9B | 30/43 (70%), one round | 2.0 s |
+| Nemotron 3.5 Decision 8B, Q4_K_M, CUDA | 42 | 0.75 s |
+| LiquidAI d1 2B, Q4_K_M | 37 | 0.2 s |
+| Nemotron 3.5 Bolt E4B | 32 | 0.44 s |
 
-Text after `ignore` is not counted, because the app stops reading there. (The 9B was run once and corrected by hand.)
-Nemotron uses 4.6 GB of the card with its pictures part and 32K context.
+The Vulkan build of llama.cpp ran the decision model ten times slower here, so the CUDA build is used.
 
-Gemma 4 26B, for cards of about 24 GB, was not measured. It is first because its maker reports 68% on Tau2 against 42%
-for the E4B tested here, with the same 3.8 to 4 billion active parameters per word.
+Hearing, 40 sentences from four generated voices, two of them Romanian voices reading English: Moonshine Tiny 16 right,
+Whisper Small 29, Qwen3-ASR 0.6B with English set and names given 35. Through the whole of our own code, 33 led to the right action,
+and hum, clicks and noise led to none. `recordings_are_understood` in `brain.rs` repeats this with your own recordings.
 
-## In real use (2026-12-26)
+Not measured: real people speaking, a noisy room, and ordinary Windows programs beyond a browser.
 
-The 81% did not hold up. In a real browser, with misheard words, Nemotron closed a tab nobody asked to close, invented
-addresses and said "done" without doing anything. So an online model is preferred, the local one is described as making
-many more mistakes, it gets no pictures (seven seconds each), and code, not the model, stops unasked closing.
+## Trying it without touching your own windows
 
-Hearing: 40 sentences from four generated voices, two of them Romanian voices reading English, on the processor.
-Moonshine Tiny, ZeroDive's own: 16 right. Parakeet v3: 19. Whisper large-v3-turbo: 21, at 4.5 s each. Whisper Small
-(English) as `vatra_fixes.py` uses it: about 30, at 1.1 s each. No real person has been measured.
+A debug build with `VATRA_VOICE_WINDOW=<part of a title>` works only in that window: it opens nothing, moves no mouse, and
+types only if that window is in front.
