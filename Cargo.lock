@@ -6137,7 +6137,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-acp"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -6152,7 +6152,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-claude"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "serde_json",
@@ -6164,7 +6164,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -6190,7 +6190,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -6209,7 +6209,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-desktop"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "minisign-verify",
  "serde",
@@ -6228,7 +6228,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-engine"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -6259,7 +6259,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-extensions"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6274,7 +6274,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-import"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -6291,7 +6291,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-models"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -6306,7 +6306,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-parity"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6318,7 +6318,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-service"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -6364,7 +6364,7 @@ dependencies = [
 
 [[package]]
 name = "vatra-voice"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "cpal",
  "earshot",
