@@ -10,14 +10,14 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parents[1]
 PATTERN = ["....#....", "...#.#...", "..#.#.#..", ".#.###.#.", "#.##.##.#", ".#.###.#.", "..#.#.#..", "...#.#...", "....#...."]
-RED, CREAM = "#b01c2e", "#fffcf5"
+GROUND, STITCH = "#b01c2e", "#ffffff"
 
 
 def draw(size: int) -> Image.Image:
     big = 8 if size < 512 else 2
     image = Image.new("RGBA", (size * big,) * 2)
     pen = ImageDraw.Draw(image)
-    pen.rounded_rectangle((0, 0, size * big - 1, size * big - 1), round(size * big * 0.22), fill=CREAM)
+    pen.rounded_rectangle((0, 0, size * big - 1, size * big - 1), round(size * big * 0.22), fill=GROUND)
     # Whole pixels for each stitch where there are enough of them, so small icons aren't blurred.
     cell = size * 0.86 / 9
     cell = int(cell) if size >= 24 else cell
@@ -27,7 +27,7 @@ def draw(size: int) -> Image.Image:
         for x, stitch in enumerate(line):
             if stitch == "#":
                 left, top = (start + x * cell) * big, (start + y * cell) * big
-                pen.rectangle((left, top, left + (cell - gap) * big - 1, top + (cell - gap) * big - 1), fill=RED)
+                pen.rectangle((left, top, left + (cell - gap) * big - 1, top + (cell - gap) * big - 1), fill=STITCH)
     return image.resize((size, size), Image.LANCZOS)
 
 
