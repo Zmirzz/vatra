@@ -50,6 +50,8 @@ pub enum Heard {
     Nothing,
     /// Somebody starts to speak.
     Begins,
+    /// How loud the voice is right now, from 0 to 1. Only while somebody speaks.
+    Level(f32),
     Sentence(Vec<f32>),
 }
 
@@ -92,9 +94,15 @@ impl Sentences {
         if voiced < SHORTEST { Heard::Nothing } else { Heard::Sentence(sound) }
     }
 
-    pub fn clear(&mut self) {
-        *self = Sentences::default();
+    pub fn is_open(&self) -> bool {
+        !self.sound.is_empty()
     }
+}
+
+/// Loudness as an ear judges it: a whisper is near 0, a raised voice near 1.
+pub fn level(sound: &[f32]) -> f32 {
+    let power = sound.iter().map(|x| x * x).sum::<f32>() / sound.len().max(1) as f32;
+    ((10.0 * power.max(1e-9).log10() + 52.0) / 38.0).clamp(0.0, 1.0)
 }
 
 /// A WAV file of 16 kHz mono, made as loud as speech should be.
@@ -153,6 +161,12 @@ mod tests {
             Resampler::new(rate, channels).push(&vec![0.5; rate as usize * channels as usize], &mut out);
             assert!(out.len().abs_diff(RATE) <= 2 && out.iter().skip(2).all(|x| (x - 0.5).abs() < 1e-4), "{rate}: {}", out.len());
         }
+    }
+
+    #[test]
+    fn a_louder_voice_has_a_higher_level() {
+        assert_eq!(level(&[0.0; 64]), 0.0);
+        assert!(level(&[0.02; 64]) < level(&[0.1; 64]) && level(&[0.1; 64]) < 1.0 && level(&[0.9; 64]) == 1.0);
     }
 
     #[test]

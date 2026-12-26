@@ -1,6 +1,6 @@
 import {act, render, screen} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {expect, test} from "vitest";
+import {expect, test, vi} from "vitest";
 import {FakeService} from "../rpc/fake";
 import {VoiceBar} from "./VoiceBar";
 
@@ -20,7 +20,7 @@ test("the bar shows what was heard, asks when it isn't sure, and turns the micro
   await userEvent.click(screen.getByRole("button", {name: "Turn the microphone off"}));
   expect(service.calls("voice.microphone")).toEqual([{on: false}]);
   await userEvent.click(screen.getByRole("button", {name: "Turn voice control off"}));
-  expect(service.calls("voice.stop").length).toBe(1);
+  await vi.waitFor(() => expect(service.calls("voice.stop").length).toBe(1));
 });
 
 test("it never says it listens before it knows, and learns it once connected", async () => {

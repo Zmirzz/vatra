@@ -7,7 +7,10 @@ use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-use crate::sound::{FRAME, Heard, Resampler, Sentences};
+use crate::sound::{FRAME, Heard, Resampler, Sentences, level};
+
+/// The level is told this often, about 16 times a second.
+const LEVEL_EVERY: usize = 4 * FRAME;
 
 /// Finds the sentences in 16 kHz sound that arrives in pieces of any size.
 #[derive(Default)]
@@ -15,6 +18,8 @@ pub struct Cutter {
     detector: earshot::Detector,
     sentences: Sentences,
     rest: Vec<f32>,
+    /// What the next level is measured from.
+    recent: Vec<f32>,
 }
 
 impl Cutter {
@@ -25,6 +30,13 @@ impl Cutter {
             match self.sentences.push(frame, self.detector.predict(frame).as_f32()) {
                 Heard::Nothing => {}
                 event => heard(event),
+            }
+            if self.sentences.is_open() {
+                self.recent.extend_from_slice(frame);
+                if self.recent.len() >= LEVEL_EVERY {
+                    heard(Heard::Level(level(&self.recent)));
+                    self.recent.clear();
+                }
             }
         }
         self.rest.drain(..whole);

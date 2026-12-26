@@ -1,10 +1,10 @@
 import {Mic, MicOff, X} from "lucide-react";
 import {useEffect, useRef, useState} from "react";
-import {Mark} from "../components/Mark";
 import type {VoiceLive, VoiceMessage} from "../hub/voice";
 import {useVoiceCopy, type VoiceCopy} from "../hub/voiceCopy";
 import type {RpcClient} from "../rpc/client";
 import {loadPreferences, usePreferences} from "../settings/preferences";
+import {Hem, SewnMark, Weave} from "./Weave";
 import "./voiceBar.css";
 
 const invoke = async (command: string, params: Record<string, unknown>) => { if ("__TAURI_INTERNALS__" in window) await (await import("@tauri-apps/api/core")).invoke(command, params); };
@@ -60,18 +60,30 @@ export function VoiceBar({client}: {client: RpcClient}) {
     if (event.button !== 0 || (event.target as Element).closest("button") || !("__TAURI_INTERNALS__" in window)) return;
     void import("@tauri-apps/api/window").then(({getCurrentWindow}) => getCurrentWindow().startDragging()).catch(() => undefined);
   };
+  const [leaving, setLeaving] = useState(false);
+  const leave = () => {
+    setLeaving(true);
+    // It rolls up first; the service then closes the window.
+    setTimeout(() => tell("voice.stop"), matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 230);
+  };
+  const asks = !speaking && message?.kind === "confirm";
   return (
-    <div ref={box} className="voice-bar" data-asks={message?.kind === "confirm"} onMouseDown={drag}>
-      <Mark size={26} stitching={speaking || working} />
-      <div className="voice-bar-words" role="status"><b>{main}</b>{small ? <small>{small}</small> : null}</div>
-      {message?.kind === "confirm" ? <>
+    <div ref={box} className="voice-bar" data-leaving={leaving} data-asks={asks} data-working={working && !asks && !speaking} onMouseDown={drag}>
+      {/* The knot is tied anew for each thing that was done. */}
+      <span key={message && !working ? `${message.kind}${heard}` : "rest"} className="voice-bar-mark" data-tied={Boolean(message && !working && !asks)}><SewnMark /></span>
+      {speaking ? <Weave client={client} label={t.speaking} /> : (
+        <div className="voice-bar-words" role="status"><b key={main}>{main}</b>{small ? <small key={small}>{small}</small> : null}</div>
+      )}
+      {asks ? <>
         <button type="button" className="voice-bar-yes" onClick={() => tell("voice.answer", {yes: true})}>{t.yes}</button>
         <button type="button" className="voice-bar-no" onClick={() => tell("voice.answer", {yes: false})}>{t.no}</button>
       </> : null}
       <button type="button" className="voice-bar-icon" aria-pressed={microphone} aria-label={microphone ? t.micOff : t.micOn} title={`${microphone ? t.micOff : t.micOn} (Ctrl+Alt+G)`} onClick={() => tell("voice.microphone", {on: !microphone})}>
         {microphone ? <Mic size={18} aria-hidden="true" /> : <MicOff size={18} aria-hidden="true" />}
       </button>
-      <button type="button" className="voice-bar-icon" aria-label={t.close} title={t.close} onClick={() => tell("voice.stop")}><X size={18} aria-hidden="true" /></button>
+      <button type="button" className="voice-bar-icon" aria-label={t.close} title={t.close} onClick={leave}><X size={18} aria-hidden="true" /></button>
+      <span className="voice-bar-thread" aria-hidden="true" />
+      {asks ? <Hem /> : null}
     </div>
   );
 }

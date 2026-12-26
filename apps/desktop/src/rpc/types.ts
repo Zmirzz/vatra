@@ -131,6 +131,7 @@ export type Notification =
   | { method: "model_download"; params: ModelDownloadNotice }
   | { method: "model_check"; params: { agent: string; step: CheckStep; outcome: StepOutcome | null } }
   | { method: "voice_progress"; params: import("../hub/voice").VoiceProgress }
+  | { method: "voice_level"; params: { level: number } }
   | { method: "voice_live"; params: import("../hub/voice").VoiceLive }
   | { method: "voice_state"; params: { phase: "off" | "installing" | "starting" | "on" } }
   | { method: "deps_install"; params: { id: string; state: "started" | "progress" | "done" | "failed"; line: string | null } }

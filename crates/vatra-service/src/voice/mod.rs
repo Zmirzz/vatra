@@ -176,7 +176,13 @@ async fn start(service: &Arc<crate::Service>, agent: &str, model: Option<String>
             notify(&service, "voice_live", json!(live));
         }
     });
-    let ended = session::run(brain, sender.clone(), inbox, show, microphone).await?;
+    let weak = Arc::downgrade(service);
+    let loud = move |level: f32| {
+        if let Some(service) = weak.upgrade() {
+            notify(&service, "voice_level", json!({ "level": level }));
+        }
+    };
+    let ended = session::run(brain, sender.clone(), inbox, show, loud, microphone).await?;
     {
         let mut state = voice.state();
         state.session = Some(sender);

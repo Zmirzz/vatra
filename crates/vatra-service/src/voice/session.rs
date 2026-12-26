@@ -57,6 +57,8 @@ pub enum Message {
 
 pub enum Event {
     Speaking,
+    /// How loud, for the bar.
+    Level(f32),
     Sentence(Vec<f32>),
     /// Words typed instead of spoken.
     Text(String),
@@ -337,7 +339,7 @@ async fn installed_programs() -> Vec<(String, String)> {
 }
 
 /// Runs until `events` ends.
-pub async fn run(brain: Arc<Brain>, events: mpsc::UnboundedSender<Event>, mut inbox: mpsc::UnboundedReceiver<Event>, show: Arc<dyn Fn(&Live) + Send + Sync>, listen: bool) -> Result<JoinHandle<()>, String> {
+pub async fn run(brain: Arc<Brain>, events: mpsc::UnboundedSender<Event>, mut inbox: mpsc::UnboundedReceiver<Event>, show: Arc<dyn Fn(&Live) + Send + Sync>, loud: impl Fn(f32) + Send + 'static, listen: bool) -> Result<JoinHandle<()>, String> {
     let work = Work { brain, hands: Hands::new()?, apps: Arc::new(installed_programs().await), live: Shared::default(), question: Shared::default(), show };
     let microphone = |events: &mpsc::UnboundedSender<Event>| {
         let events = events.downgrade();
@@ -345,6 +347,7 @@ pub async fn run(brain: Arc<Brain>, events: mpsc::UnboundedSender<Event>, mut in
             let Some(events) = events.upgrade() else { return };
             let _ = match heard {
                 Heard::Begins => events.send(Event::Speaking),
+                Heard::Level(level) => events.send(Event::Level(level)),
                 Heard::Sentence(sound) => events.send(Event::Sentence(sound)),
                 Heard::Nothing => Ok(()),
             };
@@ -371,14 +374,22 @@ pub async fn run(brain: Arc<Brain>, events: mpsc::UnboundedSender<Event>, mut in
         };
         while let Some(event) = inbox.recv().await {
             let text = match event {
+                Event::Level(level) => {
+                    loud(level);
+                    continue;
+                }
                 Event::Speaking => {
                     work.update(|live| live.speaking = true);
                     continue;
                 }
                 Event::Sentence(sound) => {
-                    work.update(|live| live.speaking = false);
+                    // Writing it down takes a moment, and the bar shows that something happens.
+                    work.update(|live| (live.speaking, live.working) = (false, true));
                     let names = work.hands.at(|desk| desk.names()).await.unwrap_or_default();
-                    match work.brain.hear(&sound, &names).await {
+                    let heard = work.brain.hear(&sound, &names).await;
+                    let busy = job.as_ref().is_some_and(|job| !job.is_finished());
+                    work.update(|live| live.working = busy);
+                    match heard {
                         Ok(text) => text,
                         Err(text) => {
                             work.say(Message::Problem { text });

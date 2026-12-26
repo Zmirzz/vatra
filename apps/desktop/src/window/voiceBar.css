@@ -1,14 +1,64 @@
 [data-voice-bar], [data-voice-bar] body { background: transparent; overflow: hidden; }
-.voice-bar { display: flex; align-items: center; gap: 10px; margin: 8px; padding: 9px 9px 9px 14px; min-height: 52px; border: 1px solid var(--border-strong); border-radius: 18px; background: var(--surface-0); color: var(--text-primary); box-shadow: 0 2px 7px rgb(44 29 23 / 28%); user-select: none; cursor: default; }
-.voice-bar .mark { flex: none; }
-.voice-bar[data-asks="true"] { border-color: var(--accent); }
+.voice-bar {
+  --out: cubic-bezier(.2, .9, .25, 1);
+  position: relative; display: flex; align-items: center; gap: 11px; margin: 8px; padding: 9px 9px 9px 14px; min-height: 58px;
+  border: 1px solid var(--border-strong); border-radius: 18px; background: var(--surface-0); color: var(--text-primary);
+  box-shadow: 0 2px 7px rgb(44 29 23 / 28%); user-select: none; cursor: default;
+}
+.voice-bar-mark { flex: none; display: block; }
 .voice-bar-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .voice-bar-words b { font-size: 1rem; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .voice-bar-words small { color: var(--text-secondary); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-bar-weave { height: 42px; align-items: center; }
+.voice-bar-weave canvas { display: block; width: 228px; height: 42px; }
 .voice-bar-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; color: var(--text-secondary); }
 .voice-bar-icon:hover { background: var(--hover); color: var(--text-primary); }
 .voice-bar-icon[aria-pressed="true"] { color: var(--accent); }
 .voice-bar-yes, .voice-bar-no { flex: none; min-height: 34px; padding: 5px 14px; border-radius: 11px; font-weight: 600; }
 .voice-bar-yes { background: var(--accent); color: var(--on-accent); }
 .voice-bar-no { border: 1px solid var(--border-strong); }
+.voice-bar button:active { transform: scale(.95); }
 .voice-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The question is hemmed with a running stitch instead of the plain edge. */
+.voice-bar[data-asks="true"] { border-color: transparent; }
+.voice-bar-hem { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; }
+.voice-bar-hem rect { x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px); rx: 17px; fill: none; }
+.voice-bar-stitch { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 7 5; stroke-linecap: round; }
+.voice-bar-needle { stroke: #fff; stroke-width: 7; stroke-dasharray: 1; }
+
+/* The thread that runs along the lower edge while something is being done. */
+.voice-bar-thread { position: absolute; left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 1px; opacity: 0; background: repeating-linear-gradient(90deg, var(--accent) 0 7px, transparent 7px 12px); -webkit-mask: linear-gradient(90deg, transparent, #000 45%, #000 55%, transparent) no-repeat 0 0 / 38% 100%; mask: linear-gradient(90deg, transparent, #000 45%, #000 55%, transparent) no-repeat 0 0 / 38% 100%; transition: opacity .18s; }
+.voice-bar[data-working="true"] .voice-bar-thread { opacity: 1; }
+
+/* The loose edge of the cloth: it travels with the roll and is gone once the bar lies flat. */
+.voice-bar::after { content: ""; position: absolute; top: 5px; bottom: 5px; width: 2px; opacity: 0; pointer-events: none; background: repeating-linear-gradient(var(--accent) 0 5px, transparent 5px 9px); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .voice-bar::after { animation: voice-edge .5s var(--out); }
+  .voice-bar[data-leaving="true"]::after { animation: voice-edge-back .22s cubic-bezier(.5, 0, .9, .4) both; }
+  /* It unrolls from the mark, like a ribbon, and rolls up again. */
+  .voice-bar { animation: voice-unroll .5s var(--out) both; }
+  .voice-bar[data-leaving="true"] { animation: voice-roll .22s cubic-bezier(.5, 0, .9, .4) both; }
+  .sewn rect { transform-box: fill-box; transform-origin: center; animation: voice-stitch .26s var(--out) calc(var(--far) * 48ms + 90ms) both; }
+  .voice-bar-mark[data-tied="true"] .sewn rect { animation: voice-tie .42s var(--out) calc(var(--far) * 26ms); }
+  .voice-bar-words > b, .voice-bar-words > small { animation: voice-words .24s var(--out) both; }
+  .voice-bar-words > small { animation-delay: 50ms; }
+  .voice-bar-yes, .voice-bar-no { animation: voice-answer .3s var(--out) .16s both; }
+  .voice-bar-no { animation-delay: .22s; }
+  .voice-bar-needle { animation: voice-sew .75s cubic-bezier(.45, .05, .3, 1) both; }
+  .voice-bar[data-working="true"] .voice-bar-thread { animation: voice-thread 1.15s cubic-bezier(.5, .1, .5, .9) infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-bar-thread { -webkit-mask: none; mask: none; }
+}
+@keyframes voice-unroll { from { clip-path: inset(-12px calc(100% - 52px) -14px -12px round 24px); transform: translateY(-14px); } 45% { transform: none; } to { clip-path: inset(-12px -12px -14px -12px round 24px); transform: none; } }
+@keyframes voice-roll { from { clip-path: inset(-12px -12px -14px -12px round 24px); opacity: 1; } 80% { opacity: 1; } to { clip-path: inset(-12px calc(100% - 52px) -14px -12px round 24px); opacity: 0; transform: translateY(-10px); } }
+@keyframes voice-stitch { from { opacity: 0; transform: scale(.1); } }
+@keyframes voice-tie { 35% { transform: scale(.45); } }
+@keyframes voice-words { from { opacity: 0; transform: translateY(5px); } }
+@keyframes voice-answer { from { opacity: 0; transform: translateX(10px); } }
+@keyframes voice-sew { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes voice-thread { from { -webkit-mask-position: -62% 0; mask-position: -62% 0; } to { -webkit-mask-position: 162% 0; mask-position: 162% 0; } }
+@keyframes voice-edge { from { left: 46px; opacity: 1; } 75% { opacity: 1; } to { left: calc(100% + 6px); opacity: 0; } }
+@keyframes voice-edge-back { from { left: calc(100% + 6px); opacity: 1; } to { left: 46px; opacity: 1; } }
