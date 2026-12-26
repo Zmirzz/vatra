@@ -5,7 +5,7 @@ import {useClient} from "../rpc/context";
 import {useAppStore} from "../state/store";
 
 export type VoicePhase = "off" | "installing" | "starting" | "on";
-export type VoiceStatus = {supported: boolean; installed: boolean; phase: VoicePhase; choices: {agent: string; model: string; local: boolean}[]; agent: string | null; model?: string | null};
+export type VoiceStatus = {supported: boolean; installed: boolean; phase: VoicePhase; choices: {agent: string; model: string; local: boolean; suggested?: string | null}[]; agent: string | null; model?: string | null};
 
 export const useVoice = create<{status: VoiceStatus | null; open: boolean; line: string | null; error: string | null}>(() => ({status: null, open: false, line: null, error: null}));
 

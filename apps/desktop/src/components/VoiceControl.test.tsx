@@ -119,3 +119,12 @@ test("a local model is suggested, downloaded with its eyes, and then chosen", as
   await vi.waitFor(() => expect((screen.getByRole("combobox", {name: "AI that does the work"}) as HTMLSelectElement).value).toBe("local:gemma"));
   expect(screen.queryByText(/Free and private/)).toBeNull();
 });
+
+test("an OpenRouter account starts with the recommended model, not with its chat model", async () => {
+  show(status({choices: [{agent: "openrouter", model: "openrouter/free", local: false, suggested: "fast/one"}]}));
+  service.results["voice.start"] = status({phase: "on"});
+  await userEvent.click(await screen.findByRole("button", {name: "Voice control options"}));
+  expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("fast/one");
+  await userEvent.click(screen.getByRole("button", {name: "Turn on"}));
+  expect(service.calls("voice.start")).toEqual([{agent: "openrouter", model: "fast/one"}]);
+});

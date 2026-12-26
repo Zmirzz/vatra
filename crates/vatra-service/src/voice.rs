@@ -37,6 +37,7 @@ pub const FILES: &[(&str, &[u8])] = files![
     "THIRD_PARTY_NOTICES.md",
     "requirements.txt",
     "vatra_bar.py",
+    "vatra_fixes.py",
     "zerodive/__init__.py",
     "zerodive/__main__.py",
     "zerodive/agent.py",
@@ -108,6 +109,8 @@ impl VoiceModel {
                 if self.local {
                     // A small model that thinks first takes many seconds for every click.
                     line["extra"] = json!({ "chat_template_kwargs": { "enable_thinking": false } });
+                    // A picture takes a small model about seven seconds, and it seldom reads one right.
+                    line["config"]["ZERODIVE_VISION"] = json!("never");
                 }
                 line
             }
@@ -231,6 +234,12 @@ async fn install(voice: &VoiceControl, progress: &(dyn Fn(String) + Send + Sync)
     };
     run(&["venv", ".venv", "--clear", "--managed-python", "--python", "3.13"]).await.map_err(explain)?;
     run(&["pip", "sync", "requirements.txt", "--python", ".venv", "--require-hashes", "--only-binary", ":all:"]).await.map_err(explain)?;
+    progress("Getting the speech model (480 MB)".into());
+    let mut speech = Command::new(folder.join(".venv").join("Scripts").join("python.exe"));
+    speech.args(["-s", "vatra_fixes.py"]).current_dir(folder).env_remove("PYTHONPATH").env_remove("PYTHONHOME");
+    crate::deps::supervise(speech, SETUP_TIMEOUT, progress).await.map_err(explain)?;
+    // The small one that an earlier version of Vatra used.
+    let _ = std::fs::remove_dir_all(folder.join("speech_model"));
     std::fs::write(folder.join(STAMP), version()).map_err(|error| error.to_string())
 }
 
@@ -308,6 +317,10 @@ fn announce(service: &crate::Service) {
     service.notify(crate::Notification::Models { method: "voice_state", params: json!({ "phase": service.voice().phase() }) });
 }
 
+/// The model ZeroDive was built and tested with: fast, and a cent pays for more than a hundred commands. It is offered
+/// for an OpenRouter account whose own model may be anything.
+const RECOMMENDED: (&str, &str) = ("https://openrouter.ai/", "deepseek/deepseek-v4.1-flash-1214");
+
 /// The AIs that can drive the bar. Claude Code, Codex and Copilot run through their own programs, which it can't use.
 fn choices(service: &crate::Service) -> Vec<Value> {
     let agents = service.agents();
@@ -325,7 +338,10 @@ fn choices(service: &crate::Service) -> Vec<Value> {
             };
             probe.handshake().is_ok()
         })
-        .map(|model| json!({ "agent": model.name, "model": model.model, "local": false }))
+        .map(|model| {
+            let suggested = model.base_url.as_deref().is_some_and(|url| url.starts_with(RECOMMENDED.0)).then_some(RECOMMENDED.1);
+            json!({ "agent": model.name, "model": model.model, "local": false, "suggested": suggested })
+        })
         .collect();
     if let Some(models) = agents.models() {
         found.extend(models.agent_names().into_iter().map(|name| {
@@ -512,6 +528,7 @@ mod tests {
         let mut here = model("openai", "http://127.0.0.1:9000/v1");
         here.local = true;
         assert_eq!(here.handshake().unwrap()["extra"]["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(here.handshake().unwrap()["config"]["ZERODIVE_VISION"], "never");
     }
 
     #[test]

@@ -84,7 +84,7 @@ function LocalSuggestion({onReady}: {onReady: (agent: string) => void}) {
 }
 
 /** Any model of the service: from its own list when it has one, or typed. */
-function ModelField({agent, value, onChange}: {agent: string; value: string; onChange: (model: string) => void}) {
+function ModelField({agent, value, suggested, onChange}: {agent: string; value: string; suggested?: string | null; onChange: (model: string) => void}) {
   const t = useVoiceCopy();
   const client = useClient();
   const [offered, setOffered] = useState<string[]>([]);
@@ -99,7 +99,8 @@ function ModelField({agent, value, onChange}: {agent: string; value: string; onC
       <input type="text" list="voice-models" autoComplete="off" spellCheck={false} aria-describedby="voice-model-help" value={value} onChange={(event) => onChange(event.target.value)} />
     </label>
     <datalist id="voice-models">{offered.map((name) => <option key={name} value={name} />)}</datalist>
-    <p id="voice-model-help" className="voice-help">{t.modelHelp}</p>
+    <p id="voice-model-help" className="voice-help">{suggested && value === suggested ? t.suggestedHelp : t.modelHelp}</p>
+    {suggested && value !== suggested ? <button type="button" className="voice-use" onClick={() => onChange(suggested)}>{t.useSuggested}</button> : null}
   </>;
 }
 
@@ -124,7 +125,7 @@ export function VoiceDialog() {
   const agent = choices.find((choice) => choice.agent === picked)?.agent ?? chosenAgent(status) ?? choices[0]?.agent ?? null;
   const choice = choices.find((candidate) => candidate.agent === agent);
   const local = choice?.local;
-  const model = typed ?? (agent === status.agent && status.model ? status.model : choice?.model ?? "");
+  const model = typed ?? (agent === status.agent && status.model ? status.model : choice?.suggested ?? choice?.model ?? "");
   const start = async () => { if (await askVoice(client, "start", {agent, model: local ? null : model.trim() || null})) close(); };
   const remove = async () => { if (await askVoice(client, "remove")) { close(); toast(t.removed); } };
   const addAi = () => { close(); useAppStore.setState({settingsPage: "agents"}); };
@@ -149,7 +150,7 @@ export function VoiceDialog() {
                 {choices.map((choice) => <option key={choice.agent} value={choice.agent}>{choice.local ? `${choice.model} (${t.local})` : choice.agent}</option>)}
               </select>
             </label>
-            {local ? <p>{t.localNote}</p> : agent ? <ModelField agent={agent} value={model} onChange={setTyped} /> : null}
+            {local ? <p>{t.localNote}</p> : agent ? <ModelField agent={agent} value={model} suggested={choice?.suggested} onChange={setTyped} /> : null}
           </> : null}
           {phase === "off" && (installed || choices.length === 0) ? <LocalSuggestion onReady={(added) => { setPicked(added); setTyped(null); }} /> : null}
         </>}

@@ -26,3 +26,13 @@ Nemotron uses 4.6 GB of the card with its pictures part and 32K context.
 
 Gemma 4 26B, for cards of about 24 GB, was not measured. It is first because its maker reports 68% on Tau2 against 42%
 for the E4B tested here, with the same 3.8 to 4 billion active parameters per word.
+
+## In real use (2026-12-26)
+
+The 81% did not hold up. In a real browser, with misheard words, Nemotron closed a tab nobody asked to close, invented
+addresses and said "done" without doing anything. So an online model is preferred, the local one is described as making
+many more mistakes, it gets no pictures (seven seconds each), and code, not the model, stops unasked closing.
+
+Hearing: 40 sentences from four generated voices, two of them Romanian voices reading English, on the processor.
+Moonshine Tiny, ZeroDive's own: 16 right. Parakeet v3: 19. Whisper large-v3-turbo: 21, at 4.5 s each. Whisper Small
+(English) as `vatra_fixes.py` uses it: about 30, at 1.1 s each. No real person has been measured.

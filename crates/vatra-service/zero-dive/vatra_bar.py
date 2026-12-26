@@ -17,6 +17,8 @@ ALREADY_OPEN = 3
 def main() -> int:
     given = json.loads(sys.stdin.buffer.readline())
 
+    import vatra_fixes
+    vatra_fixes.apply()
     from zerodive import app, models
 
     models.load_env()
