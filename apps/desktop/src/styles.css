@@ -1570,3 +1570,4 @@ summary { cursor: pointer; }
 .voice-ways > button b { font-weight: 600; }
 .voice-ways > button small { font-size: .93rem; color: var(--text-secondary); }
 .voice-ways > button em { flex: none; max-width: 8em; font-style: normal; font-size: .9rem; text-align: right; color: var(--text-secondary); }
+.voice-tag { display: inline-block; margin-left: 6px; padding: 2px 9px; border: 1px solid var(--accent); border-radius: 99px; color: var(--accent); font-size: .85rem; font-weight: 550; letter-spacing: 0; vertical-align: 2px; }

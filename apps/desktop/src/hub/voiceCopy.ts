@@ -1,7 +1,7 @@
 import {usePreferences} from "../settings/preferences";
 
 const en = {
-  name: "Voice control", on: "On", starting: "Starting…", installing: "Setting up…",
+  name: "Voice control", experimental: "Experimental", experimentalHelp: "This is new and still makes mistakes. Save your work before you try it.", on: "On", starting: "Starting…", installing: "Setting up…",
   turnOn: "Turn on", turnOff: "Turn off", options: "Voice control options", close: "Close", cancel: "Cancel",
   intro: "Say what you want done, and Vatra presses the buttons and types for you in the program in front of you.",
   who: "Who decides what to press?",
@@ -39,7 +39,7 @@ const en = {
 export type VoiceCopy = typeof en;
 
 const ro: VoiceCopy = {
-  name: "Control prin voce", on: "Pornit", starting: "Pornește…", installing: "Se pregătește…",
+  name: "Control prin voce", experimental: "Experimental", experimentalHelp: "Este o funcție nouă și încă greșește. Salvează-ți munca înainte s-o încerci.", on: "Pornit", starting: "Pornește…", installing: "Se pregătește…",
   turnOn: "Pornește", turnOff: "Oprește", options: "Opțiuni pentru controlul prin voce", close: "Închide", cancel: "Anulează",
   intro: "Spui ce vrei să facă, iar Vatra apasă butoanele și scrie în locul tău în programul din fața ta.",
   who: "Cine hotărăște ce să apese?",

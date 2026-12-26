@@ -17,7 +17,7 @@ installer is not code-signed yet, so Windows may show a SmartScreen warning. Upd
 - **Web search in chat** and **Deep Research** with checked, linked sources.
 - **Documents, tasks, calendar and email** your assistants can read and propose changes to; nothing is sent or changed without your confirmation.
 - **Bring your tools over** from Claude Code and Codex: plugins, MCP servers, skills and history.
-- **Voice control** (Windows, English): say what you want done and Vatra presses the buttons and types in the program in front of you. On an NVIDIA card with 8 GB nothing leaves the computer; otherwise an online AI decides.
+- **Voice control** (experimental; Windows, English): say what you want done and Vatra presses the buttons and types in the program in front of you. On an NVIDIA card with 8 GB nothing leaves the computer; otherwise an online AI decides.
 - **Compare models** side by side with names hidden until you choose.
 - English and Romanian.
 

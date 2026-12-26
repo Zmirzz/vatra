@@ -83,13 +83,13 @@ export function VoiceDialog() {
   return (
     <div className="dialog-backdrop">
       <div role="dialog" aria-modal="true" aria-labelledby="voice-title" className="dialog voice-dialog">
-        <h2 id="voice-title">{t.name}</h2>
+        <h2 id="voice-title">{t.name} <span className="voice-tag">{t.experimental}</span></h2>
         {phase === "installing" ? <>
           <p>{t.settingUp}</p>
           <progress max={1} value={progress ? progress.bytes / Math.max(1, progress.total) : 0} aria-label={t.settingUp} />
           <p role="status">{!progress ? t.starting : progress.bytes >= progress.total ? t.unpacking : t.progress(gb(progress.bytes), gb(progress.total))}</p>
         </> : phase === "on" ? <p>{t.isOn}</p> : <>
-          <p>{t.intro}</p>
+          <p>{t.intro} {t.experimentalHelp}</p>
           <div className="voice-ways" role="radiogroup" aria-label={t.who}>
             <h3>{t.who}</h3>
             <button type="button" role="radio" aria-checked={here} disabled={!local.possible} onClick={() => setWhere("here")}>
