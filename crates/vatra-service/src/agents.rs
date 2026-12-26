@@ -1351,6 +1351,7 @@ impl AgentFactory for ConfigAgents {
             base_url: base_url.unwrap_or_else(|| DEFAULT_BASE_URL.into()),
             model,
             api_key,
+            local: guard.is_some(),
             guard,
         })
     }

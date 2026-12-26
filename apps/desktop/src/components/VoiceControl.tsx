@@ -4,7 +4,10 @@ import {toast} from "../hub/toast";
 import {askVoice, chosenAgent, toggleVoice, useVoice} from "../hub/voice";
 import {useVoiceCopy} from "../hub/voiceCopy";
 import {useClient} from "../rpc/context";
+import type {InstalledModel, LlamaStatus, ModelDownloadNotice, Suggestion} from "../rpc/types";
 import {useAppStore} from "../state/store";
+import {DependencyDialog} from "./DependencyDialog";
+import {DownloadProgress} from "./LocalAi";
 
 /** One press turns voice control on or off. The first press explains it and sets it up. */
 export function VoiceButton() {
@@ -28,13 +31,86 @@ export function VoiceButton() {
   );
 }
 
+/** The local model that does this best while staying quick here; not the general suggestion of the models page. Gone once it is here. */
+function LocalSuggestion({onReady}: {onReady: (agent: string) => void}) {
+  const t = useVoiceCopy();
+  const client = useClient();
+  const [item, setItem] = useState<Suggestion | null>(null);
+  const [notice, setNotice] = useState<ModelDownloadNotice | null>(null);
+  const [getting, setGetting] = useState(false);
+  const [needsEngine, setNeedsEngine] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.all([client.call<Suggestion | null>("voice.suggest", {}), client.call<InstalledModel[]>("models.installed", {})]).then(([best, have]) => {
+      if (live && best?.repo && !have?.some((model) => model.repo === best.repo && !model.missing)) setItem(best);
+    }).catch(() => undefined);
+    const off = client.on((event) => { if (event.method === "model_download") setNotice(event.params.state === "progress" ? event.params : null); });
+    return () => { live = false; off(); };
+  }, [client]);
+  if (!item) return null;
+
+  const name = item.family;
+  const download = async () => {
+    setGetting(true); setError(null);
+    try {
+      await client.call("models.download", {repo: item.repo, variant: item.variant, mmproj: true});
+      const have = await client.call<InstalledModel[]>("models.installed", {});
+      const agents = await client.call<string[]>("agents.list", {});
+      if (agents) useAppStore.setState({agents});
+      await askVoice(client, "status");
+      const added = have.find((model) => model.repo === item.repo);
+      setItem(null);
+      if (added) onReady(added.agent);
+    } catch (caught) {
+      const why = (caught as Error).message;
+      if (!/cancell?ed/i.test(why)) setError(why);
+    } finally { setGetting(false); setNotice(null); }
+  };
+  const get = async () => {
+    const engine = await client.call<LlamaStatus>("llama.status", {}).catch(() => null);
+    if (engine && !engine.installed) setNeedsEngine(true); else void download();
+  };
+  return (
+    <div className="voice-suggestion">
+      {getting || notice ? <DownloadProgress name={name} notice={notice} /> : <>
+        <div><b>{t.suggest(name)}</b><p>{t.suggestHelp}</p></div>
+        <button type="button" onClick={() => void get()}>{t.get((item.size / 1024 ** 3).toFixed(1))}</button>
+      </>}
+      {error ? <p role="alert">{error}</p> : null}
+      {needsEngine ? <DependencyDialog id="ggml.llamacpp" onClose={(done) => { setNeedsEngine(false); if (done) void download(); }} /> : null}
+    </div>
+  );
+}
+
+/** Any model of the service: from its own list when it has one, or typed. */
+function ModelField({agent, value, onChange}: {agent: string; value: string; onChange: (model: string) => void}) {
+  const t = useVoiceCopy();
+  const client = useClient();
+  const [offered, setOffered] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    setOffered([]);
+    client.call<string[]>("voice.models", {agent}).then((found) => { if (live) setOffered(found ?? []); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [client, agent]);
+  return <>
+    <label>{t.model}
+      <input type="text" list="voice-models" autoComplete="off" spellCheck={false} aria-describedby="voice-model-help" value={value} onChange={(event) => onChange(event.target.value)} />
+    </label>
+    <datalist id="voice-models">{offered.map((name) => <option key={name} value={name} />)}</datalist>
+    <p id="voice-model-help" className="voice-help">{t.modelHelp}</p>
+  </>;
+}
+
 export function VoiceDialog() {
   const t = useVoiceCopy();
   const client = useClient();
   const {status, open, line, error} = useVoice();
   const [picked, setPicked] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
-  useEffect(() => setSure(false), [open]);
+  useEffect(() => { setSure(false); setPicked(null); setTyped(null); }, [open]);
   const close = () => useVoice.setState({open: false, error: null});
   useEffect(() => {
     if (!open) return;
@@ -46,8 +122,10 @@ export function VoiceDialog() {
 
   const {phase, installed, choices} = status;
   const agent = choices.find((choice) => choice.agent === picked)?.agent ?? chosenAgent(status) ?? choices[0]?.agent ?? null;
-  const local = choices.find((choice) => choice.agent === agent)?.local;
-  const start = async () => { if (await askVoice(client, "start", {agent})) close(); };
+  const choice = choices.find((candidate) => candidate.agent === agent);
+  const local = choice?.local;
+  const model = typed ?? (agent === status.agent && status.model ? status.model : choice?.model ?? "");
+  const start = async () => { if (await askVoice(client, "start", {agent, model: local ? null : model.trim() || null})) close(); };
   const remove = async () => { if (await askVoice(client, "remove")) { close(); toast(t.removed); } };
   const addAi = () => { close(); useAppStore.setState({settingsPage: "agents"}); };
 
@@ -67,12 +145,13 @@ export function VoiceDialog() {
           </> : null}
           {choices.length === 0 ? <p>{t.noAi}</p> : installed ? <>
             <label>{t.chooseAi}
-              <select value={agent ?? ""} disabled={phase !== "off"} onChange={(event) => setPicked(event.target.value)}>
-                {choices.map((choice) => <option key={choice.agent} value={choice.agent}>{choice.local ? `${choice.model} (${t.local})` : `${choice.agent} (${choice.model})`}</option>)}
+              <select value={agent ?? ""} disabled={phase !== "off"} onChange={(event) => { setPicked(event.target.value); setTyped(null); }}>
+                {choices.map((choice) => <option key={choice.agent} value={choice.agent}>{choice.local ? `${choice.model} (${t.local})` : choice.agent}</option>)}
               </select>
             </label>
-            {local ? <p>{t.localNote}</p> : null}
+            {local ? <p>{t.localNote}</p> : agent ? <ModelField agent={agent} value={model} onChange={setTyped} /> : null}
           </> : null}
+          {phase === "off" && (installed || choices.length === 0) ? <LocalSuggestion onReady={(added) => { setPicked(added); setTyped(null); }} /> : null}
         </>}
         {error ? <div role="alert">{error}</div> : null}
         <div className="dialog-actions">

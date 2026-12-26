@@ -25,6 +25,8 @@ const ALREADY_OPEN: i32 = 3;
 const STAMP: &str = "installed.txt";
 const LOG: &str = "start.log";
 const AGENT_SETTING: &str = "voice.agent";
+/// The model picked for voice control, when it isn't the one the AI uses in conversations.
+const MODEL_SETTING: &str = "voice.model";
 
 macro_rules! files {
     ($($name:literal),* $(,)?) => { &[$(($name, include_bytes!(concat!("../zero-dive/", $name)) as &[u8])),*] };
@@ -68,6 +70,8 @@ pub struct VoiceModel {
     pub base_url: String,
     pub model: String,
     pub api_key: Option<String>,
+    /// Runs on this computer, in the server Vatra started.
+    pub local: bool,
     /// Keeps a model on this computer loaded while the bar uses it.
     pub guard: Option<TurnGuard>,
 }
@@ -99,7 +103,14 @@ impl VoiceModel {
         }
         Ok(match KNOWN.iter().find(|(known, ..)| *known == host) {
             Some((_, provider, variable)) => line(provider, &self.model, variable, self.api_key.as_deref(), None),
-            None => line("custom", &self.model, "ZERODIVE_API_KEY", self.api_key.as_deref(), Some(&self.base_url)),
+            None => {
+                let mut line = line("custom", &self.model, "ZERODIVE_API_KEY", self.api_key.as_deref(), Some(&self.base_url));
+                if self.local {
+                    // A small model that thinks first takes many seconds for every click.
+                    line["extra"] = json!({ "chat_template_kwargs": { "enable_thinking": false } });
+                }
+                line
+            }
         })
     }
 }
@@ -309,6 +320,7 @@ fn choices(service: &crate::Service) -> Vec<Value> {
                 base_url: model.base_url.clone().unwrap_or_else(|| vatra_engine::model::DEFAULT_BASE_URL.into()),
                 model: model.model.clone(),
                 api_key: None,
+                local: false,
                 guard: None,
             };
             probe.handshake().is_ok()
@@ -332,6 +344,7 @@ fn status(service: &crate::Service) -> Value {
         "phase": voice.phase(),
         "choices": choices(service),
         "agent": service.store().app_setting(AGENT_SETTING).ok().flatten(),
+        "model": service.store().app_setting(MODEL_SETTING).ok().flatten(),
     })
 }
 
@@ -344,9 +357,52 @@ struct Consent {
 #[derive(Deserialize)]
 struct Start {
     agent: String,
+    /// Another model of the same service, reached with the same key.
+    model: Option<String>,
 }
 
-/// `voice.status`, `voice.install`, `voice.start`, `voice.stop` and `voice.remove`.
+#[derive(Deserialize)]
+struct Agent {
+    agent: String,
+}
+
+/// A model name as the person typed it, or None to keep the AI's own.
+fn picked_model(agent: &str, model: Option<String>) -> Result<Option<String>, String> {
+    let model = model.map(|model| model.trim().to_string()).filter(|model| !model.is_empty());
+    if agent.starts_with(crate::models::AGENT_PREFIX) {
+        return Ok(None);
+    }
+    match model {
+        Some(model) if model.len() > 200 || model.contains(char::is_whitespace) => Err("A model name has no spaces.".into()),
+        model => Ok(model),
+    }
+}
+
+/// What the service behind an AI offers, asked with the person's own key and only at that key's own address.
+async fn offered(model: &VoiceModel) -> Result<Vec<String>, String> {
+    model.handshake()?;
+    let client = reqwest::Client::new();
+    let key = model.api_key.as_deref().unwrap_or_default();
+    let base = model.base_url.trim_end_matches('/');
+    let request = if model.driver == "anthropic" {
+        client
+            .get(format!("{}/v1/models?limit=1000", base.trim_end_matches("/v1")))
+            .header("x-api-key", key)
+            .header("anthropic-version", "2023-06-01")
+    } else if key.is_empty() {
+        client.get(format!("{base}/models"))
+    } else {
+        client.get(format!("{base}/models")).bearer_auth(key)
+    };
+    let body: Value = async { request.timeout(Duration::from_secs(20)).send().await?.error_for_status()?.json().await }
+        .await
+        .map_err(|error: reqwest::Error| error.without_url().to_string())?;
+    let mut names: Vec<String> = body["data"].as_array().into_iter().flatten().filter_map(|row| row["id"].as_str()).map(String::from).collect();
+    names.sort();
+    Ok(names)
+}
+
+/// `voice.status`, `voice.models`, `voice.suggest`, `voice.install`, `voice.start`, `voice.stop` and `voice.remove`.
 pub(crate) async fn handle(service: &Arc<crate::Service>, method: &str, params: Value) -> Result<Value, (i64, String)> {
     let voice = service.voice();
     if !cfg!(windows) && method != "voice.status" {
@@ -354,6 +410,18 @@ pub(crate) async fn handle(service: &Arc<crate::Service>, method: &str, params: 
     }
     match method {
         "voice.status" => {}
+        "voice.suggest" => {
+            let models = service.models().map_err(failed)?;
+            return Ok(json!(models.suggest_voice().await));
+        }
+        "voice.models" => {
+            let agent = parse::<Agent>(params)?.agent;
+            if agent.starts_with(crate::models::AGENT_PREFIX) {
+                return Ok(json!([])); // Asking would load the model.
+            }
+            let model = service.agents().voice_model(&agent).await.map_err(failed)?;
+            return Ok(json!(offered(&model).await.map_err(failed)?));
+        }
         "voice.install" => {
             if !parse::<Consent>(params)?.consent {
                 return Err((-32602, "Setting up voice control needs the person's agreement.".into()));
@@ -377,7 +445,8 @@ pub(crate) async fn handle(service: &Arc<crate::Service>, method: &str, params: 
             result.map_err(failed)?.map_err(failed)?;
         }
         "voice.start" => {
-            let agent = parse::<Start>(params)?.agent;
+            let Start { agent, model } = parse(params)?;
+            let picked = picked_model(&agent, model).map_err(failed)?;
             if !voice.installed() {
                 return Err(failed("Voice control isn't set up yet."));
             }
@@ -386,13 +455,19 @@ pub(crate) async fn handle(service: &Arc<crate::Service>, method: &str, params: 
             }
             announce(service);
             let result = match service.agents().voice_model(&agent).await {
-                Ok(model) => start(service, model).await,
+                Ok(mut model) => {
+                    if let Some(picked) = &picked {
+                        model.model.clone_from(picked);
+                    }
+                    start(service, model).await
+                }
                 Err(error) => Err(error),
             };
             voice.move_to(Phase::Starting, Phase::Off);
             announce(service);
             result.map_err(failed)?;
             service.store().set_app_setting(AGENT_SETTING, Some(&agent)).map_err(failed)?;
+            service.store().set_app_setting(MODEL_SETTING, picked.as_deref()).map_err(failed)?;
         }
         "voice.stop" => {
             let stop = voice.state.lock().unwrap_or_else(PoisonError::into_inner).stop.clone();
@@ -423,7 +498,7 @@ mod tests {
     use super::*;
 
     fn model(driver: &str, base_url: &str) -> VoiceModel {
-        VoiceModel { driver: driver.into(), base_url: base_url.into(), model: "m".into(), api_key: Some("k".into()), guard: None }
+        VoiceModel { driver: driver.into(), base_url: base_url.into(), model: "m".into(), api_key: Some("k".into()), local: false, guard: None }
     }
 
     #[test]
@@ -433,6 +508,10 @@ mod tests {
         let own = model("openai", "http://127.0.0.1:9000/v1").handshake().unwrap();
         assert_eq!(own["model"], "custom:m");
         assert_eq!(own["config"], json!({ "ZERODIVE_API_KEY": "k", "ZERODIVE_BASE_URL": "http://127.0.0.1:9000/v1" }));
+        assert!(own.get("extra").is_none());
+        let mut here = model("openai", "http://127.0.0.1:9000/v1");
+        here.local = true;
+        assert_eq!(here.handshake().unwrap()["extra"]["chat_template_kwargs"]["enable_thinking"], false);
     }
 
     #[test]
@@ -440,6 +519,26 @@ mod tests {
         assert!(model("anthropic", "https://proxy.example/v1").handshake().is_err());
         assert_eq!(model("openai", "https://openrouter.ai.example/v1").handshake().unwrap()["model"], "custom:m");
         assert!(model("copilot", "https://api.githubcopilot.com").handshake().is_err());
+    }
+
+    #[test]
+    fn a_picked_model_is_for_services_only() {
+        assert_eq!(picked_model("fast", Some(" big/one ".into())), Ok(Some("big/one".into())));
+        assert_eq!(picked_model("fast", Some("  ".into())), Ok(None));
+        assert_eq!(picked_model("local:gemma", Some("big/one".into())), Ok(None));
+        assert!(picked_model("fast", Some("two words".into())).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_models_of_a_service_are_asked_with_its_key() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
+        let server = MockServer::start().await;
+        Mock::given(matchers::path("/v1/models"))
+            .and(matchers::header("authorization", "Bearer k"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": "b" }, { "id": "a" }] })))
+            .mount(&server)
+            .await;
+        assert_eq!(offered(&model("openai", &format!("{}/v1", server.uri()))).await.unwrap(), ["a", "b"]);
     }
 
     #[test]

@@ -1,9 +1,9 @@
 use vatra_models::estimate::{Fit, GIB, MemoryBudget, estimate};
 use vatra_models::gguf::ModelFacts;
 use vatra_models::suggest::{
-    SuggestionEntry, SuggestionList, Task, builtin, pick_variant, suggest, unlock_vram_gib,
+    SuggestionEntry, SuggestionList, Task, VoiceEntry, builtin, pick_variant, suggest, suggest_voice, unlock_vram_gib, voice_builtin,
 };
-use vatra_models::variant::{Variant, quality_rank};
+use vatra_models::variant::{RepoFile, Variant, quality_rank};
 
 /// `tenths` in tenths of a GiB: `gib(25)` is 2.5 GiB.
 fn gib(tenths: u64) -> u64 {
@@ -226,4 +226,32 @@ fn split_prefers_q4_over_bigger_quants() {
     let (picked, estimate) = pick_variant(&variants, Some(&facts()), 32_768, &budget).unwrap();
     assert_eq!(estimate.fit, Fit::Split);
     assert_eq!(picked.name, "Q4_K_M");
+}
+
+#[test]
+fn voice_takes_the_best_one_that_fits_the_card_whole() {
+    let list: Vec<VoiceEntry> = ["big", "small"].iter().map(|repo| VoiceEntry { family: (*repo).into(), repo: (*repo).into(), card_gib: None, note: String::new() }).collect();
+    let pictures = RepoFile { path: "mmproj-F16.gguf".into(), size: gib(9), sha256: None };
+    let lookup = |repo: &str| {
+        let size = if repo == "big" { 160 } else { 26 };
+        let variants = ["Q8_0", "Q4_K_M"].iter().zip([2, 1]).map(|(name, times)| Variant { mmproj: vec![pictures.clone()], ..variant(name, gib(size * times)) }).collect();
+        Some((variants, None))
+    };
+    let small = suggest_voice(&budget(Some(8), 64), &list, &lookup).unwrap();
+    assert_eq!((small.repo.as_str(), small.variant.as_str(), small.size), ("small", "Q4_K_M", gib(26) + gib(9)));
+    assert_eq!(suggest_voice(&budget(Some(24), 64), &list, &lookup).unwrap().repo, "big");
+    // What was measured counts more than the size of the file.
+    let measured = [VoiceEntry { card_gib: Some(4.6), ..list[0].clone() }];
+    assert_eq!(suggest_voice(&budget(Some(6), 64), &measured, &lookup).unwrap().estimate.fit, Fit::Gpu);
+    assert!(suggest_voice(&budget(Some(5), 0), &measured, &lookup).is_none());
+    // Plenty of ordinary memory doesn't help: it would be too slow after every sentence.
+    assert!(suggest_voice(&budget(Some(4), 128), &list, &lookup).is_none());
+    assert!(suggest_voice(&budget(None, 128), &list, &lookup).is_none());
+}
+
+#[test]
+fn the_voice_list_is_its_own() {
+    let list = voice_builtin();
+    assert!(!list.is_empty());
+    assert!(list.iter().all(|entry| entry.repo.ends_with("-GGUF")));
 }

@@ -5,6 +5,7 @@ program the bar opens would inherit it there. The bar closes when stdin ends, so
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import sys
@@ -20,6 +21,8 @@ def main() -> int:
 
     models.load_env()
     models.CONFIG.update(given["config"])
+    if given.get("extra"):
+        models.PROVIDERS["custom"] = dataclasses.replace(models.PROVIDERS["custom"], extra=given["extra"])
 
     first = app.desktop.already_open
 

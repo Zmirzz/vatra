@@ -129,7 +129,7 @@ fn runs_long(text: &str) -> bool {
                     | "mcp.registry_config"
                     | "deps.status"
                     | "deps.install"
-                    | "voice.status" | "voice.install" | "voice.start" | "voice.stop" | "voice.remove"
+                    | "voice.status" | "voice.models" | "voice.suggest" | "voice.install" | "voice.start" | "voice.stop" | "voice.remove"
                     | "parity.run"
                     | "parity.native"
             )

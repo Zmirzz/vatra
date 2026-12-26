@@ -1559,3 +1559,7 @@ summary { cursor: pointer; }
 .voice-dialog [role="alert"] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .voice-line { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice-remove { margin-right: auto; }
+.voice-dialog .voice-help { margin-top: -6px; font-size: .9rem; }
+.voice-suggestion { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: 14px; }
+.voice-suggestion > button { justify-self: start; }
+.voice-suggestion .download-card { border: 0; padding: 0; background: none; }
