@@ -34,7 +34,15 @@
 /* The loose edge of the cloth: it travels with the roll and is gone once the bar lies flat. */
 .voice-bar::after { content: ""; position: absolute; top: 5px; bottom: 5px; width: 2px; opacity: 0; pointer-events: none; background: repeating-linear-gradient(var(--accent) 0 5px, transparent 5px 9px); }
 
+/* While one model makes room for another, a double row of stitches fills up. The last bit waits for the real end. */
+.voice-bar-filling { position: absolute; left: 18px; right: 18px; bottom: 3px; height: 5px; background: repeating-linear-gradient(90deg, var(--accent) 0 7px, transparent 7px 12px) 0 0 / 100% 2px no-repeat, repeating-linear-gradient(90deg, transparent 0 6px, var(--accent) 6px 13px, transparent 13px 18px) 0 100% / 100% 2px no-repeat; clip-path: inset(0 40% 0 0); }
+.voice-bar::before { content: ""; position: absolute; left: 18px; right: 18px; bottom: 5px; height: 1px; opacity: 0; background: var(--border-strong); transition: opacity .2s; }
+.voice-bar[data-switching="true"]::before { opacity: 1; }
+
 @media (prefers-reduced-motion: no-preference) {
+  .voice-bar-filling { animation: voice-fill 4.2s cubic-bezier(.15, .6, .35, 1) both; }
+  /* The mark is unpicked and sewn again from the outside in: somebody else is taking over. */
+  .voice-bar[data-switching="true"] .sewn rect { animation: voice-swap 1.5s ease-in-out calc((4 - var(--far)) * 110ms) infinite; }
   .voice-bar::after { animation: voice-edge .5s var(--out); }
   .voice-bar[data-leaving="true"]::after { animation: voice-edge-back .22s cubic-bezier(.5, 0, .9, .4) both; }
   /* It unrolls from the mark, like a ribbon, and rolls up again. */
@@ -62,3 +70,5 @@
 @keyframes voice-thread { from { -webkit-mask-position: -62% 0; mask-position: -62% 0; } to { -webkit-mask-position: 162% 0; mask-position: 162% 0; } }
 @keyframes voice-edge { from { left: 46px; opacity: 1; } 75% { opacity: 1; } to { left: calc(100% + 6px); opacity: 0; } }
 @keyframes voice-edge-back { from { left: calc(100% + 6px); opacity: 1; } to { left: 46px; opacity: 1; } }
+@keyframes voice-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 7% 0 0); } }
+@keyframes voice-swap { 0%, 100% { opacity: 1; transform: none; } 45% { opacity: .18; transform: scale(.4); } }

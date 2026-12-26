@@ -18,11 +18,19 @@ pub enum Step {
     CloseWindow,
     Minimize,
     Maximize,
+    /// Move a piece on a chess board, from one square to another.
+    Move([u8; 2], [u8; 2]),
+    /// The same as before, once more.
+    Again,
     /// Point at it instead of pressing it.
     Show(String),
     /// Anything else: the AI chooses what to press.
     Choose(String),
 }
+
+/// Where written text goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place { Word, Notepad, Here }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key { Enter, Escape, Tab, Space, Backspace, Delete, Up, Down, Left, Right, Back, Forward, Refresh, NewTab, Copy, Paste, Undo, Redo, SelectAll, Save, PlayPause, NextTrack, Mute, VolumeUp, VolumeDown }
@@ -116,7 +124,11 @@ pub fn understand(heard: &str) -> Said {
         "no" | "nope" | "no no" | "no thanks" | "don't" | "don't do it" | "no don't" | "no stop" => return Said::No,
         _ => {}
     }
-    let steps: Vec<Step> = split(&core(&text)).iter().map(|part| one(&core(part))).collect();
+    let whole = core(&text);
+    if let Some(step) = squares(&whole) {
+        return Said::Steps(vec![step]);
+    }
+    let steps: Vec<Step> = split(&whole).iter().map(|part| one(&core(part))).collect();
     Said::Steps(steps)
 }
 
@@ -184,6 +196,9 @@ fn one(text: &str) -> Step {
     if let Some(key) = key {
         return Step::Key(key);
     }
+    if matches!(words.as_str(), "again" | "do it again" | "do that again" | "once more" | "one more time" | "same again" | "repeat that") {
+        return Step::Again;
+    }
     match words.as_str() {
         "scroll down" | "scroll" | "scroll down a bit" | "scroll down a little" | "scroll down more" | "keep scrolling" | "page down" | "scroll down a little bit" => return Step::Scroll(Scroll::Down),
         "scroll up" | "scroll up a bit" | "scroll up a little" | "scroll back up" | "page up" => return Step::Scroll(Scroll::Up),
@@ -211,6 +226,34 @@ fn one(text: &str) -> Step {
         return Step::Open(name.to_string());
     }
     Step::Choose(text.to_string())
+}
+
+/// Two squares of a chess board: "e2 to e4", "move the knight from G one to F three".
+fn squares(text: &str) -> Option<Step> {
+    const NUMBERS: [&str; 8] = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
+    let words = plain(text);
+    let words: Vec<&str> = words.split(' ').collect();
+    if words.len() > 12 {
+        return None;
+    }
+    let row = |word: &str| NUMBERS.iter().position(|name| *name == word).map(|n| n as u8).or_else(|| word.parse::<u8>().ok().filter(|n| (1..=8).contains(n)).map(|n| n - 1));
+    let column = |c: u8| (b'a'..=b'h').contains(&c).then(|| c - b'a');
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < words.len() {
+        let word = words[at].as_bytes();
+        if let (2, Some(x), Some(y)) = (word.len(), column(word[0]), words[at].get(1..).and_then(row)) {
+            found.push([x, y]);
+        } else if let (1, Some(x), Some(y)) = (word.len(), word.first().and_then(|c| column(*c)), words.get(at + 1).and_then(|next| row(next))) {
+            found.push([x, y]);
+            at += 1;
+        }
+        at += 1;
+    }
+    match found[..] {
+        [from, to] if from != to => Some(Step::Move(from, to)),
+        _ => None,
+    }
 }
 
 /// The host, when opening a site is all that is asked: "chess.com", "go to chess.com, the website".
@@ -266,6 +309,16 @@ mod tests {
     #[test]
     fn a_question_about_a_place_presses_nothing() {
         assert_eq!(steps("Where is the share button?"), [Step::Show("the share button".into())]);
+    }
+
+    #[test]
+    fn a_move_needs_two_squares() {
+        let g1f3 = Step::Move([6, 0], [5, 2]);
+        for said in ["Move the knight from g1 to f3.", "G one to F three", "g1 f3", "knight G1 to F3"] {
+            assert_eq!(steps(said), [g1f3.clone()], "{said}");
+        }
+        assert!(matches!(steps("Play a match")[..], [Step::Choose(_)]));
+        assert!(matches!(steps("Go to page a 2")[..], [Step::Choose(_)]));
     }
 
     #[test]

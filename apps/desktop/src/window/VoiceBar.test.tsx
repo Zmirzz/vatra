@@ -31,3 +31,19 @@ test("it never says it listens before it knows, and learns it once connected", a
   act(() => service.open());
   expect(await screen.findByText("The microphone is off")).toBeTruthy();
 });
+
+test("while models change places it says what happens", async () => {
+  const service = new FakeService();
+  service.results["voice.live"] = live;
+  service.open();
+  const {container} = render(<VoiceBar client={service.client} />);
+  await screen.findByText("Listening");
+  act(() => service.notify("voice_live", {...live, working: true, switching: true, heard: "Write a letter", message: {kind: "gettingReady"}}));
+  expect(screen.getByText("Getting ready to write…")).toBeTruthy();
+  expect(container.querySelector(".voice-bar-filling")).toBeTruthy();
+  act(() => service.notify("voice_live", {...live, working: true, switching: true, heard: "Write a letter", message: {kind: "wrote", name: ""}}));
+  expect(screen.getByText("Written")).toBeTruthy();
+  expect(screen.getByText("Getting ready for your next request…")).toBeTruthy();
+  act(() => service.notify("voice_live", {...live, heard: "Write a letter", message: {kind: "wrote", name: ""}}));
+  expect(container.querySelector(".voice-bar-filling")).toBeNull();
+});

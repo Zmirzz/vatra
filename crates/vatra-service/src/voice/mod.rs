@@ -6,6 +6,7 @@ mod brain;
 #[cfg(windows)]
 mod session;
 mod setup;
+mod texts;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -155,6 +156,15 @@ fn picked_model(agent: &str, model: Option<String>) -> Result<Option<String>, St
     }
 }
 
+/// Who writes a letter or a poem that doesn't exist yet. What is said to a local voice control stays local.
+#[cfg(windows)]
+fn writing_agent(service: &crate::Service, agent: &str) -> Option<String> {
+    if agent != LOCAL {
+        return Some(agent.into());
+    }
+    service.agents().models().and_then(|models| models.agent_names().into_iter().next())
+}
+
 #[cfg(windows)]
 async fn start(service: &Arc<crate::Service>, agent: &str, model: Option<String>, microphone: bool) -> Result<(), String> {
     let voice = service.voice();
@@ -182,7 +192,8 @@ async fn start(service: &Arc<crate::Service>, agent: &str, model: Option<String>
             notify(&service, "voice_level", json!({ "level": level }));
         }
     };
-    let ended = session::run(brain, sender.clone(), inbox, show, loud, microphone).await?;
+    let writer = session::Writer { service: Arc::downgrade(service), agent: writing_agent(service, agent) };
+    let ended = session::run(brain, writer, sender.clone(), inbox, show, loud, microphone).await?;
     {
         let mut state = voice.state();
         state.session = Some(sender);

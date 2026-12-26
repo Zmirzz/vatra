@@ -15,6 +15,7 @@ uuid.workspace = true
 axum.workspace = true
 dunce.workspace = true
 futures-util.workspace = true
+html2text.workspace = true
 ignore.workspace = true
 rand.workspace = true
 reqwest.workspace = true

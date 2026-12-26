@@ -6326,6 +6326,7 @@ dependencies = [
  "chrono",
  "dunce",
  "futures-util",
+ "html2text",
  "ignore",
  "rand 0.10.3",
  "reqwest",

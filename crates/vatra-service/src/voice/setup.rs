@@ -32,6 +32,11 @@ const DECISION: Part = Part {
     size: 5_198_393_216,
     sha256: "6b0f24a468fd34aee756f4f85d49f0529c8e41c0633561ed363b5235b2082312",
 };
+/// Holo 3.1 0.8B, Apache 2.0: finds things in a picture of the screen. Small enough to stay loaded beside the other one.
+const EYES: [Part; 2] = [
+    Part { url: "https://huggingface.co/mradermacher/Holo-3.1-0.8B-GGUF/resolve/a78bdf3064781ab564fcc7e189bd49765809820b/Holo-3.1-0.8B.Q8_0.gguf", size: 1_082_016_800, sha256: "54b3f4e1c14338e30e2f1e5519013f1f482d414a1df20d53db665720a8494b5b" },
+    Part { url: "https://huggingface.co/mradermacher/Holo-3.1-0.8B-GGUF/resolve/a78bdf3064781ab564fcc7e189bd49765809820b/Holo-3.1-0.8B.mmproj-f16.gguf", size: 204_987_776, sha256: "e1df4bc8a7b5f560c22ecdd1d0f3ba78ade62fb37c965b4020b805df1a5231c7" },
+];
 /// The decision model with room to work. Smaller cards would make it wait on ordinary memory.
 const CARD_NEEDED: u64 = 7_500 << 20;
 
@@ -66,9 +71,13 @@ impl Folder {
         self.model(&DECISION)
     }
 
+    pub fn eyes(&self) -> [PathBuf; 2] {
+        [self.model(&EYES[0]), self.model(&EYES[1])]
+    }
+
     pub fn installed(&self) -> Option<Installed> {
         let installed: Installed = serde_json::from_str(&std::fs::read_to_string(self.0.join("installed.json")).ok()?).ok()?;
-        let there = installed.llama == LLAMA && self.server(installed.local).is_file() && self.speech().iter().all(|file| file.is_file()) && (!installed.local || self.decision().is_file());
+        let there = installed.llama == LLAMA && self.server(installed.local).is_file() && self.speech().iter().all(|file| file.is_file()) && (!installed.local || (self.decision().is_file() && self.eyes().iter().all(|file| file.is_file())));
         there.then_some(installed)
     }
 
@@ -120,7 +129,8 @@ impl Folder {
 
 fn parts(local: bool) -> Vec<&'static Part> {
     let engine: &'static [Part] = if local { &CUDA } else { &PLAIN };
-    engine.iter().chain(&SPEECH).chain(local.then_some(&DECISION)).collect()
+    let eyes: &'static [Part] = if local { &EYES } else { &[] };
+    engine.iter().chain(&SPEECH).chain(local.then_some(&DECISION)).chain(eyes).collect()
 }
 
 /// Whether the decision model runs well here: an NVIDIA card with enough memory.
@@ -164,6 +174,8 @@ mod tests {
         place.speech().into_iter().for_each(touch);
         assert_eq!(place.installed(), None);
         touch(place.decision());
+        assert_eq!(place.installed(), None);
+        place.eyes().into_iter().for_each(touch);
         assert!(place.installed().is_some_and(|installed| installed.local));
     }
 

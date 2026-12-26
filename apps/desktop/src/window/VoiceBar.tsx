@@ -9,9 +9,12 @@ import "./voiceBar.css";
 
 const invoke = async (command: string, params: Record<string, unknown>) => { if ("__TAURI_INTERNALS__" in window) await (await import("@tauri-apps/api/core")).invoke(command, params); };
 
+/** These wait for yes or no. */
+const ASKS: VoiceMessage["kind"][] = ["confirm", "confirmSeen", "confirmText"];
+
 function words(message: VoiceMessage, t: VoiceCopy["bar"]): string {
   switch (message.kind) {
-    case "pressed": case "opened": case "shown": case "confirm": case "nothingChanged": return t[message.kind](message.name);
+    case "pressed": case "opened": case "shown": case "confirm": case "confirmSeen": case "confirmText": case "wrote": case "moved": case "nothingChanged": return t[message.kind](message.name);
     case "problem": return message.text;
     default: return t[message.kind];
   }
@@ -53,9 +56,9 @@ export function VoiceBar({client}: {client: RpcClient}) {
   useEffect(() => { void invoke("voice_bar_escape", {on: live.working}).catch(() => undefined); }, [live.working]);
   useEffect(() => { if (box.current) void invoke("voice_bar_height", {height: Math.ceil(box.current.getBoundingClientRect().height) + 16}).catch(() => undefined); }, [live, t]);
 
-  const {message, heard, speaking, working} = live;
+  const {message, heard, speaking, working, switching = false} = live;
   const main = speaking ? t.speaking : message ? words(message, t) : working ? t.working : microphone ? t.listening : t.idle;
-  const small = speaking ? null : heard && (message || working) ? `“${heard}”` : microphone && !message ? t.hint : null;
+  const small = speaking ? null : switching && message?.kind !== "gettingReady" ? t.comingBack : heard && (message || working) ? `“${heard}”` : microphone && !message ? t.hint : null;
   const drag = (event: React.MouseEvent) => {
     if (event.button !== 0 || (event.target as Element).closest("button") || !("__TAURI_INTERNALS__" in window)) return;
     void import("@tauri-apps/api/window").then(({getCurrentWindow}) => getCurrentWindow().startDragging()).catch(() => undefined);
@@ -66,9 +69,9 @@ export function VoiceBar({client}: {client: RpcClient}) {
     // It rolls up first; the service then closes the window.
     setTimeout(() => tell("voice.stop"), matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 230);
   };
-  const asks = !speaking && message?.kind === "confirm";
+  const asks = !speaking && message !== null && ASKS.includes(message.kind);
   return (
-    <div ref={box} className="voice-bar" data-leaving={leaving} data-asks={asks} data-working={working && !asks && !speaking} onMouseDown={drag}>
+    <div ref={box} className="voice-bar" data-leaving={leaving} data-asks={asks} data-switching={switching} data-working={working && !asks && !speaking && !switching} onMouseDown={drag}>
       {/* The knot is tied anew for each thing that was done. */}
       <span key={message && !working ? `${message.kind}${heard}` : "rest"} className="voice-bar-mark" data-tied={Boolean(message && !working && !asks)}><SewnMark /></span>
       {speaking ? <Weave client={client} label={t.speaking} /> : (
@@ -83,6 +86,7 @@ export function VoiceBar({client}: {client: RpcClient}) {
       </button>
       <button type="button" className="voice-bar-icon" aria-label={t.close} title={t.close} onClick={leave}><X size={18} aria-hidden="true" /></button>
       <span className="voice-bar-thread" aria-hidden="true" />
+      {switching ? <span key={message?.kind} className="voice-bar-filling" aria-hidden="true" /> : null}
       {asks ? <Hem /> : null}
     </div>
   );

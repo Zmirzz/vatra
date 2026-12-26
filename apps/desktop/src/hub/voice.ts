@@ -13,8 +13,8 @@ export type VoiceStatus = {
   choices: {agent: string; model: string; suggested?: string | null}[]; agent: string | null; model?: string | null;
 };
 export type VoiceProgress = {bytes: number; total: number; file: string};
-export type VoiceMessage = {kind: "pressed" | "opened" | "shown" | "confirm" | "nothingChanged"; name: string} | {kind: "problem"; text: string} | {kind: "typed" | "done" | "notHere" | "unsure" | "sayWhatToType" | "stopped"};
-export type VoiceLive = {microphone: boolean; speaking: boolean; working: boolean; heard: string | null; message: VoiceMessage | null};
+export type VoiceMessage = {kind: "pressed" | "opened" | "shown" | "confirm" | "confirmSeen" | "confirmText" | "wrote" | "moved" | "nothingChanged"; name: string} | {kind: "problem"; text: string} | {kind: "typed" | "done" | "notHere" | "unsure" | "sayWhatToType" | "stopped" | "looking" | "gettingReady" | "writing" | "needWriter" | "textNotFound" | "noBoard"};
+export type VoiceLive = {microphone: boolean; speaking: boolean; working: boolean; switching?: boolean; heard: string | null; message: VoiceMessage | null};
 
 export const useVoice = create<{status: VoiceStatus | null; open: boolean; progress: VoiceProgress | null; error: string | null}>(() => ({status: null, open: false, progress: null, error: null}));
 
