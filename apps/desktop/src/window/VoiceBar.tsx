@@ -20,16 +20,18 @@ function words(message: VoiceMessage, t: VoiceCopy["bar"]): string {
 /** The bar above everything: what Vatra hears and does, a question when it isn't sure, the microphone and the way out. */
 export function VoiceBar({client}: {client: RpcClient}) {
   const t = useVoiceCopy().bar;
-  const [live, setLive] = useState<VoiceLive>({microphone: true, speaking: false, working: false, heard: null, message: null});
+  const [live, setLive] = useState<VoiceLive>({microphone: false, speaking: false, working: true, heard: null, message: null});
   const box = useRef<HTMLDivElement>(null);
   const tell = (method: string, params: Record<string, unknown> = {}) => void client.call(method, params).catch(() => undefined);
 
   useEffect(() => {
     let newer = false;
     const off = client.on((notice) => { if (notice.method === "voice_live") { newer = true; setLive(notice.params); } });
-    // The answer can come after news that is already newer.
-    client.call<VoiceLive>("voice.live", {}).then((now) => { if (now && !newer) setLive(now); }).catch(() => undefined);
-    return () => { newer = true; off(); };
+    // Asked again on every connection. The answer can come after news that is already newer.
+    const ask = () => { newer = false; client.call<VoiceLive>("voice.live", {}).then((now) => { if (now && !newer) setLive(now); }).catch(() => undefined); };
+    const offStatus = client.onStatus((status) => { if (status === "connected") ask(); });
+    ask();
+    return () => { newer = true; off(); offStatus(); };
   }, [client]);
   useEffect(() => {
     // The language or the colours can change in the main window meanwhile.

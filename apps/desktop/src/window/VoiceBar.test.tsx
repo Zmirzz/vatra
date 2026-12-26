@@ -11,7 +11,7 @@ test("the bar shows what was heard, asks when it isn't sure, and turns the micro
   service.results["voice.live"] = live;
   service.open();
   render(<VoiceBar client={service.client} />);
-  expect(screen.getByText("Listening")).toBeTruthy();
+  expect(await screen.findByText("Listening")).toBeTruthy();
   act(() => service.notify("voice_live", {...live, working: true, heard: "Play a match", message: {kind: "confirm", name: "Start Game"}}));
   expect(screen.getByText("Press “Start Game”?")).toBeTruthy();
   expect(screen.getByText("“Play a match”")).toBeTruthy();
@@ -21,4 +21,13 @@ test("the bar shows what was heard, asks when it isn't sure, and turns the micro
   expect(service.calls("voice.microphone")).toEqual([{on: false}]);
   await userEvent.click(screen.getByRole("button", {name: "Turn voice control off"}));
   expect(service.calls("voice.stop").length).toBe(1);
+});
+
+test("it never says it listens before it knows, and learns it once connected", async () => {
+  const service = new FakeService();
+  service.results["voice.live"] = {...live, microphone: false};
+  render(<VoiceBar client={service.client} />);
+  expect(screen.queryByText("Listening")).toBeNull();
+  act(() => service.open());
+  expect(await screen.findByText("The microphone is off")).toBeTruthy();
 });
