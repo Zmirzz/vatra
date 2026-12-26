@@ -1,0 +1,11 @@
+comtypes==1.5.1
+pillow==13.0.0
+numpy==2.5.5
+mss==10.2.0
+dxcam==0.3.0
+httpx==0.29.0
+h2==4.4.1
+opencv-python==5.1.0.95
+sounddevice==0.5.6
+onnxruntime==1.32.0
+websockets==17.4

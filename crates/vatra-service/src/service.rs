@@ -163,6 +163,7 @@ pub struct Service {
     last_import: Mutex<Option<ApplyOutcome>>,
     next_id: AtomicU64,
     shutdown: Notify,
+    voice: crate::voice::VoiceControl,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -225,6 +226,7 @@ impl Service {
             last_import: Mutex::new(None),
             next_id: AtomicU64::new(1),
             shutdown: Notify::new(),
+            voice: crate::voice::VoiceControl::new(crate::voice::VoiceControl::default_folder()),
         }))
     }
 
@@ -283,6 +285,10 @@ impl Service {
 
     pub async fn shutdown_requested(&self) {
         self.shutdown.notified().await;
+    }
+
+    pub(crate) fn voice(&self) -> &crate::voice::VoiceControl {
+        &self.voice
     }
 
     pub fn store(&self) -> &Arc<Store> {

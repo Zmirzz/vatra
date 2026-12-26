@@ -37,6 +37,7 @@ pub mod files;
 mod rpc;
 mod runtime;
 mod service;
+pub mod voice;
 
 pub use agents::{AgentFactory, BridgeSettings, BuildRequest, ConfigAgents, TurnOptions, project_workspace, session_workspace};
 pub use approvals::ServiceApprover;

@@ -130,6 +130,8 @@ export type Notification =
   | { method: "mcp_login"; params: { server: string; ok: boolean; message: string } }
   | { method: "model_download"; params: ModelDownloadNotice }
   | { method: "model_check"; params: { agent: string; step: CheckStep; outcome: StepOutcome | null } }
+  | { method: "voice_progress"; params: { line: string } }
+  | { method: "voice_state"; params: { phase: "off" | "installing" | "starting" | "on" } }
   | { method: "deps_install"; params: { id: string; state: "started" | "progress" | "done" | "failed"; line: string | null } }
   | { method: "model_server"; params: { slug: string; state: "starting" | "ready" | "stopped" | "failed"; detail: string | null } };
 

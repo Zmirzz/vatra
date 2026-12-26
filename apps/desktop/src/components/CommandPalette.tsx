@@ -1,6 +1,8 @@
-import {CalendarClock, CalendarDays, Command, CornerDownLeft, Files, FolderOpen, ListChecks, Mail, MessageCircle, Moon, Plus, Scale, Search, Settings2, type LucideIcon} from "lucide-react";
+import {CalendarClock, CalendarDays, Command, CornerDownLeft, Files, FolderOpen, ListChecks, Mail, MessageCircle, Mic, Moon, Plus, Scale, Search, Settings2, type LucideIcon} from "lucide-react";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {useMore} from "../hub/moreCopy";
+import {toggleVoice, useVoice} from "../hub/voice";
+import {useVoiceCopy} from "../hub/voiceCopy";
 import {useHubFocus} from "../hub/focus";
 import {useClient} from "../rpc/context";
 import {toggleMode, usePreferences} from "../settings/preferences";
@@ -25,6 +27,8 @@ const AREAS: [WorkspaceArea, string, string, LucideIcon][] = [
 /** A search box over everything: pages, conversations, projects, settings and the common actions. Opens with Ctrl+Shift+P. */
 export function CommandPalette({onClose}: {onClose: () => void}) {
   const m = useMore();
+  const voiceName = useVoiceCopy().name;
+  const voice = useVoice((s) => Boolean(s.status?.supported));
   const ro = usePreferences((s) => s.preferences.language) === "ro";
   const client = useClient();
   const {cache} = useWorkspace();
@@ -51,12 +55,13 @@ export function CommandPalette({onClose}: {onClose: () => void}) {
       {id: "act-theme", group: m.groupActions, label: m.actionToggleTheme, icon: Moon, run: () => toggleMode()},
       {id: "act-settings", group: m.groupActions, label: m.actionOpenSettings, icon: Settings2, run: () => useAppStore.setState({settingsPage: "general"})},
     );
+    if (voice) all.push({id: "act-voice", group: m.groupActions, label: voiceName, icon: Mic, run: () => toggleVoice(client)});
     for (const [id, en, rom] of SETTINGS) all.push({id: `set-${id}`, group: m.groupSettings, label: ro ? rom : en, icon: Settings2, run: () => useAppStore.setState({settingsPage: id as never})});
     for (const p of projects) all.push({id: `proj-${p.id}`, group: m.groupProjects, label: p.name, icon: FolderOpen, run: () => void go("documents", p.id)});
     for (const s of sessions.slice(0, 80)) all.push({id: `sess-${s.id}`, group: m.groupConversations, label: s.title, icon: MessageCircle, run: async () => { if (await go("conversations")) openSession(client, s.id); }});
     return all;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m, ro, projects, sessions, client, cache.selection.projectId]);
+  }, [m, ro, voice, voiceName, projects, sessions, client, cache.selection.projectId]);
 
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();

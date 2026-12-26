@@ -171,6 +171,10 @@ pub trait AgentFactory: Send + Sync {
         Err(format!("`{name}` can't be checked here"))
     }
     /// Whether checking this agent sends requests a provider may charge for.
+    /// The address, model and key voice control talks to.
+    async fn voice_model(&self, name: &str) -> Result<crate::voice::VoiceModel, String> {
+        Err(format!("`{name}` can't drive voice control"))
+    }
     fn check_costs(&self, _name: &str) -> bool {
         true
     }
@@ -1327,6 +1331,28 @@ impl AgentFactory for ConfigAgents {
                 _ => None,
             })
             .collect()
+    }
+
+    async fn voice_model(&self, name: &str) -> Result<crate::voice::VoiceModel, String> {
+        let (config, guard) = match self.local_agent(name).await? {
+            Some((config, guard, _)) => (config, Some(guard)),
+            None => (self.find(name)?.clone(), None),
+        };
+        let AgentConfig::Model { base_url, model, api_key_env, driver, api_key, .. } = config else {
+            return Err(format!("`{name}` runs through its own program, so voice control can't use it. Choose another AI."));
+        };
+        let api_key = match (api_key, api_key_env) {
+            (Some(key), _) => Some(key),
+            (None, Some(variable)) => Some(std::env::var(&variable).map_err(|_| format!("environment variable `{variable}` isn't set"))?),
+            (None, None) => None,
+        };
+        Ok(crate::voice::VoiceModel {
+            driver: driver.unwrap_or_else(|| "openai".into()),
+            base_url: base_url.unwrap_or_else(|| DEFAULT_BASE_URL.into()),
+            model,
+            api_key,
+            guard,
+        })
     }
 
     fn check_costs(&self, name: &str) -> bool {

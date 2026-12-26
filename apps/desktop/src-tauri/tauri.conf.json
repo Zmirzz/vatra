@@ -42,7 +42,8 @@
     "resources": [
       "resources/licenses/e2-third-party.txt",
       "resources/licenses/picker-provider-marks.txt",
-      "resources/licenses/core-experience-third-party.txt"
+      "resources/licenses/core-experience-third-party.txt",
+      "resources/licenses/voice-control-third-party.txt"
     ],
     "windows": {
       "nsis": {
