@@ -22,6 +22,8 @@ pub enum Step {
     Move([u8; 2], [u8; 2]),
     /// The same as before, once more.
     Again,
+    /// Set a slider to a number. The whole sentence is kept, because something else may be meant.
+    Set { what: String, number: f64, percent: bool, said: String },
     /// Point at it instead of pressing it.
     Show(String),
     /// Anything else: the AI chooses what to press.
@@ -51,7 +53,7 @@ pub enum Said {
 
 const ENDINGS: [&str; 20] = ["com", "org", "net", "io", "tv", "gg", "ro", "eu", "uk", "de", "fr", "app", "dev", "ai", "co", "me", "info", "edu", "gov", "us"];
 const POLITE: [&str; 21] = ["please ", "okay ", "ok ", "hey ", "vatra ", "now ", "and ", "then ", "so ", "well ", "can you ", "could you ", "would you ", "will you ", "i want you to ", "i'd like you to ", "you can ", "just ", "let's ", "um ", "uh "];
-const VERBS: [&str; 32] = ["solve", "watch", "read", "join", "add", "change", "open", "go", "close", "click", "press", "play", "start", "type", "write", "search", "scroll", "show", "find", "pause", "select", "choose", "minimize", "maximize", "turn", "send", "delete", "save", "copy", "paste", "log", "sign"];
+const VERBS: [&str; 33] = ["set", "solve", "watch", "read", "join", "add", "change", "open", "go", "close", "click", "press", "play", "start", "type", "write", "search", "scroll", "show", "find", "pause", "select", "choose", "minimize", "maximize", "turn", "send", "delete", "save", "copy", "paste", "log", "sign"];
 
 fn plain(text: &str) -> String {
     let kept: String = text.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' }).collect();
@@ -222,10 +224,68 @@ fn one(text: &str) -> Step {
     if let Some(what) = after(text, &["where is ", "where's ", "where are ", "show me where ", "point to ", "point at ", "which button "]) {
         return Step::Show(what.to_string());
     }
+    if let Some(step) = slider(text) {
+        return step;
+    }
     if let Some(name) = after(text, &["open up ", "open the ", "open my ", "open ", "launch ", "start up "]) {
         return Step::Open(name.to_string());
     }
     Step::Choose(text.to_string())
+}
+
+/// "Set the brightness to 40 percent".
+fn slider(text: &str) -> Option<Step> {
+    let rest = after(text, &["set ", "turn ", "change ", "put ", "move ", "drag "])?;
+    let (what, goal) = rest.to_lowercase().rfind(" to ").and_then(|at| Some((rest.get(..at)?.trim(), rest.get(at + 4..)?.trim())))?;
+    let goal = goal.to_lowercase();
+    let bare = ["%", "percent", "per cent"].iter().find_map(|end| goal.strip_suffix(end));
+    let number = number(bare.unwrap_or(&goal).trim())?;
+    Some(Step::Set { what: what.to_string(), number, percent: bare.is_some(), said: text.to_string() })
+}
+
+/// "40", "forty" or "forty five".
+fn number(text: &str) -> Option<f64> {
+    const SMALL: [&str; 20] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+    const TENS: [&str; 8] = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+    if text.starts_with(|c: char| c.is_ascii_digit()) {
+        return text.parse().ok();
+    }
+    let small = |word: &str| SMALL.iter().position(|name| *name == word);
+    let tens = |word: &str| TENS.iter().position(|name| *name == word).map(|n| n * 10 + 20);
+    let words: Vec<&str> = text.split([' ', '-']).filter(|word| !word.is_empty()).collect();
+    match words[..] {
+        ["hundred"] | ["one" | "a", "hundred"] => Some(100),
+        [word] => small(word).or_else(|| tens(word)),
+        [ten, one] => tens(ten).zip(small(one).filter(|n| (1..10).contains(n))).map(|(ten, one)| ten + one),
+        _ => None,
+    }.map(|n| n as f64)
+}
+
+/// Whether something that is set like this already is what the person asks for. Pressing it then would undo it.
+pub fn already(state: &str, said: &str) -> bool {
+    let words = plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    let any = |list: &[&str]| words.iter().any(|word| list.contains(word));
+    let wanted = if any(&["enable", "activate"]) {
+        "on"
+    } else if any(&["disable", "deactivate", "uncheck", "untick"]) {
+        "off"
+    } else if let Some(at) = words.iter().position(|word| matches!(*word, "turn" | "switch")) {
+        // "Turn off sounds on this page", or "turn the sounds off".
+        match words.get(at + 1).filter(|word| matches!(**word, "on" | "off")).or(words.last()) {
+            Some(&"on") => "on",
+            Some(&"off") => "off",
+            _ => return false,
+        }
+    } else if any(&["close", "collapse"]) {
+        "closed"
+    } else if any(&["open", "expand"]) {
+        "open"
+    } else {
+        return false;
+    };
+    // Many parts that fold open are a switch underneath, and say "on" when they are open.
+    state == wanted || matches!((wanted, state), ("open", "on") | ("closed", "off"))
 }
 
 /// Two squares of a chess board: "e2 to e4", "move the knight from G one to F three".
@@ -309,6 +369,26 @@ mod tests {
     #[test]
     fn a_question_about_a_place_presses_nothing() {
         assert_eq!(steps("Where is the share button?"), [Step::Show("the share button".into())]);
+    }
+
+    #[test]
+    fn a_slider_gets_a_number() {
+        let set = |what: &str, number, percent, said: &str| Step::Set { what: what.into(), number, percent, said: said.into() };
+        assert_eq!(steps("Set the brightness to 40%."), [set("the brightness", 40.0, true, "Set the brightness to 40%")]);
+        assert_eq!(steps("turn the volume to forty five percent"), [set("the volume", 45.0, true, "turn the volume to forty five percent")]);
+        assert_eq!(steps("set speed to 2"), [set("speed", 2.0, false, "set speed to 2")]);
+        assert!(matches!(steps("Change the language to German")[..], [Step::Choose(_)]));
+    }
+
+    #[test]
+    fn what_is_already_on_is_not_turned_off() {
+        for said in ["turn on the captions", "Turn the captions on.", "enable captions"] {
+            assert!(already("on", said) && !already("off", said), "{said}");
+        }
+        assert!(already("off", "turn off sounds on this page") && !already("on", "turn off sounds on this page"));
+        assert!(already("open", "open the file menu") && !already("open", "close the file menu"));
+        assert!(already("on", "open the details") && !already("off", "open the details"));
+        assert!(!already("on", "press captions") && !already("", "turn on the captions"));
     }
 
     #[test]

@@ -14,7 +14,7 @@ const ASKS: VoiceMessage["kind"][] = ["confirm", "confirmSeen", "confirmText"];
 
 function words(message: VoiceMessage, t: VoiceCopy["bar"]): string {
   switch (message.kind) {
-    case "pressed": case "opened": case "shown": case "confirm": case "confirmSeen": case "confirmText": case "wrote": case "moved": case "nothingChanged": return t[message.kind](message.name);
+    case "pressed": case "opened": case "shown": case "confirm": case "confirmSeen": case "confirmText": case "wrote": case "moved": case "nothingChanged": case "alreadySo": case "set": return t[message.kind](message.name);
     case "problem": return message.text;
     default: return t[message.kind];
   }

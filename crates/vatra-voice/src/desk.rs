@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData};
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Variant::{VT_BOOL, VT_I4};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
@@ -28,6 +29,15 @@ const MOST: usize = 220;
 pub struct Item {
     pub kind: &'static str,
     pub name: String,
+    /// How it is set now: "on", "off", "selected", "open", "closed" or a slider's "40%". Empty when it has no such thing.
+    pub state: String,
+}
+
+impl Item {
+    /// The name, with how it is set.
+    pub fn label(&self) -> String {
+        if self.state.is_empty() { self.name.clone() } else { format!("{} (now {})", self.name, self.state) }
+    }
 }
 
 /// What the person has in front of them.
@@ -81,7 +91,12 @@ impl Hands {
     /// The same for something that takes longer, such as opening a program.
     pub async fn at_most<T: Send + 'static>(&self, most: Duration, work: impl FnOnce(&mut Desk) -> T + Send + 'static) -> Result<T, String> {
         let (sender, answer) = tokio::sync::oneshot::channel();
-        self.0.send(Box::new(move |desk| { let _ = sender.send(work(desk)); })).map_err(|_| "The screen can't be read.".to_string())?;
+        self.0.send(Box::new(move |desk| {
+            // Nobody waits any more: it took too long or was stopped. Doing it now would be a surprise.
+            if !sender.is_closed() {
+                let _ = sender.send(work(desk));
+            }
+        })).map_err(|_| "The screen can't be read.".to_string())?;
         tokio::time::timeout(most, answer).await.map_err(|_| "This program doesn't answer.".to_string())?.map_err(|_| "This program can't be read.".to_string())
     }
 }
@@ -96,16 +111,93 @@ fn kind_of(id: UIA_CONTROLTYPE_ID) -> Option<&'static str> {
         UIA_CheckBoxControlTypeId => "checkbox",
         UIA_RadioButtonControlTypeId => "option",
         UIA_TabItemControlTypeId => "tab",
+        UIA_SliderControlTypeId => "slider",
         UIA_MenuItemControlTypeId => "menu item",
         UIA_ListItemControlTypeId | UIA_TreeItemControlTypeId | UIA_DataItemControlTypeId => "item",
         _ => return None,
     })
 }
 
-const KINDS: [UIA_CONTROLTYPE_ID; 12] = [
+const KINDS: [UIA_CONTROLTYPE_ID; 13] = [
     UIA_ButtonControlTypeId, UIA_SplitButtonControlTypeId, UIA_HyperlinkControlTypeId, UIA_EditControlTypeId, UIA_ComboBoxControlTypeId, UIA_CheckBoxControlTypeId,
-    UIA_RadioButtonControlTypeId, UIA_TabItemControlTypeId, UIA_MenuItemControlTypeId, UIA_ListItemControlTypeId, UIA_TreeItemControlTypeId, UIA_DataItemControlTypeId,
+    UIA_RadioButtonControlTypeId, UIA_TabItemControlTypeId, UIA_MenuItemControlTypeId, UIA_ListItemControlTypeId, UIA_TreeItemControlTypeId, UIA_DataItemControlTypeId, UIA_SliderControlTypeId,
 ];
+
+/// A property as a number, or None when the control doesn't have it.
+fn cached(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Option<i32> {
+    let value = unsafe { element.GetCachedPropertyValueEx(property, true) }.ok()?;
+    match value.vt() {
+        VT_I4 => i32::try_from(&value).ok(),
+        VT_BOOL => bool::try_from(&value).ok().map(i32::from),
+        _ => None,
+    }
+}
+
+/// How a control is set now. What was read with it is enough, except for sliders, which are few.
+#[allow(non_upper_case_globals)]
+fn state_of(element: &IUIAutomationElement, kind: &str) -> String {
+    if kind == "slider" {
+        return range(element).map_or_else(|_| String::new(), |slider| slider.shown());
+    }
+    if let Some(on) = cached(element, UIA_ToggleToggleStatePropertyId) {
+        return match ToggleState(on) { ToggleState_On => "on", ToggleState_Off => "off", _ => "partly on" }.into();
+    }
+    if let Some(open) = cached(element, UIA_ExpandCollapseExpandCollapseStatePropertyId) {
+        match ExpandCollapseState(open) {
+            ExpandCollapseState_Expanded => return "open".into(),
+            ExpandCollapseState_Collapsed => return "closed".into(),
+            _ => {}
+        }
+    }
+    if cached(element, UIA_SelectionItemIsSelectedPropertyId) == Some(1) { "selected".into() } else { String::new() }
+}
+
+struct Range {
+    pattern: IUIAutomationRangeValuePattern,
+    now: f64,
+    least: f64,
+    most: f64,
+}
+
+impl Range {
+    fn shown(&self) -> String {
+        format!("{}%", ((self.now - self.least) / (self.most - self.least) * 100.0).round())
+    }
+}
+
+fn range(element: &IUIAutomationElement) -> Result<Range, String> {
+    const FAILED: &str = "This slider can't be set.";
+    let read = || unsafe {
+        let pattern = element.GetCurrentPatternAs::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId)?;
+        Ok::<_, windows::core::Error>(Range { now: pattern.CurrentValue()?, least: pattern.CurrentMinimum()?, most: pattern.CurrentMaximum()?, pattern })
+    };
+    read().ok().filter(|range| range.now.is_finite() && range.most > range.least).ok_or_else(|| FAILED.into())
+}
+
+/// The number on the slider that was meant. "40" is a percentage when the slider doesn't go that far.
+fn on_scale(number: f64, percent: bool, least: f64, most: f64) -> Option<f64> {
+    if !percent && (least..=most).contains(&number) {
+        return Some(number);
+    }
+    (0.0..=100.0).contains(&number).then(|| least + (most - least) * number / 100.0)
+}
+
+/// Only the letters of a name, so a counter in it may go on counting.
+fn letters(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphabetic()).collect()
+}
+
+/// What came of asking a program to press something. None: it doesn't know this way, so another one may be tried.
+fn pressed(result: windows::core::Result<()>) -> Option<Result<(), String>> {
+    const NOT_THIS_WAY: [u32; 3] = [UIA_E_NOTSUPPORTED, UIA_E_INVALIDOPERATION, 0x8000_4001];
+    match result.map_err(|error| error.code().0 as u32) {
+        Ok(()) => Some(Ok(())),
+        Err(code) if NOT_THIS_WAY.contains(&code) => None,
+        // It took the press but is busy with it, or the button went away with it. Pressing again would do it twice.
+        Err(UIA_E_TIMEOUT | UIA_E_ELEMENTNOTAVAILABLE) => Some(Ok(())),
+        Err(_) => Some(Err("This program didn't take the press.".into())),
+    }
+}
 
 fn title_of(window: HWND) -> String {
     let mut text = [0u16; 512];
@@ -140,7 +232,7 @@ impl Desk {
                 let _ = newer.SetTransactionTimeout(6000);
             }
             let request = automation.CreateCacheRequest()?;
-            for property in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HelpTextPropertyId] {
+            for property in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HelpTextPropertyId, UIA_ToggleToggleStatePropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
                 request.AddProperty(property)?;
             }
             let kinds: Vec<Option<IUIAutomationCondition>> = KINDS
@@ -246,7 +338,7 @@ impl Desk {
             if !name.chars().any(char::is_alphanumeric) || !seen.insert((name.clone(), area.top / 8, area.left / 8)) {
                 continue;
             }
-            view.items.push(Item { kind, name });
+            view.items.push(Item { kind, name, state: state_of(&element, kind) });
             self.elements.push(element);
             if self.elements.len() == MOST {
                 break;
@@ -259,31 +351,63 @@ impl Desk {
         self.elements.get(index).cloned().ok_or_else(|| "That is no longer on the screen.".to_string())
     }
 
+    /// The control, if it still is what was read: a page can put something else in its place while the AI thinks or a
+    /// question waits.
+    fn fresh(&self, index: usize) -> Result<IUIAutomationElement, String> {
+        let element = self.element(index)?;
+        let name = unsafe { element.CurrentName() }.map_err(|_| "That is no longer on the screen.")?;
+        if unsafe { element.CachedName() }.is_ok_and(|before| letters(&before.to_string()) != letters(&name.to_string())) {
+            return Err("The screen changed, so nothing was pressed. Say it again.".into());
+        }
+        if !unsafe { element.CurrentIsEnabled() }.is_ok_and(|on| on.as_bool()) {
+            return Err("That can't be pressed right now.".into());
+        }
+        Ok(element)
+    }
+
     /// Presses a control the way a screen reader does; the mouse is only used when the program offers no other way.
     pub fn press(&mut self, index: usize) -> Result<(), String> {
-        let element = self.element(index)?;
+        let element = self.fresh(index)?;
         unsafe {
-            if element.CachedControlType() == Ok(UIA_EditControlTypeId) {
+            // A click in the middle of a slider would set it to half.
+            if [UIA_EditControlTypeId, UIA_SliderControlTypeId].iter().any(|kind| element.CachedControlType() == Ok(*kind)) {
                 return element.SetFocus().map_err(|error| error.message());
             }
-            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) && pattern.Invoke().is_ok() {
-                return Ok(());
+            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) && let Some(done) = pressed(pattern.Invoke()) {
+                return done;
             }
-            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) && pattern.Toggle().is_ok() {
-                return Ok(());
+            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) && let Some(done) = pressed(pattern.Toggle()) {
+                return done;
             }
-            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) && pattern.Select().is_ok() {
-                return Ok(());
+            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) && let Some(done) = pressed(pattern.Select()) {
+                return done;
             }
-            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) && pattern.Expand().is_ok() {
-                return Ok(());
+            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) {
+                let open = pattern.CurrentExpandCollapseState() == Ok(ExpandCollapseState_Expanded);
+                if let Some(done) = pressed(if open { pattern.Collapse() } else { pattern.Expand() }) {
+                    return done;
+                }
             }
         }
         self.click(&element)
     }
 
+    /// Sets a slider and says where it is afterwards.
+    pub fn set(&mut self, index: usize, number: f64, percent: bool) -> Result<String, String> {
+        let element = self.fresh(index)?;
+        let slider = range(&element)?;
+        let goal = on_scale(number, percent, slider.least, slider.most).ok_or("This slider doesn't go that far.")?;
+        unsafe { slider.pattern.SetValue(goal) }.map_err(|_| "This slider can't be set.")?;
+        std::thread::sleep(Duration::from_millis(120));
+        Ok(range(&element)?.shown())
+    }
+
     fn click(&self, element: &IUIAutomationElement) -> Result<(), String> {
         let spot = Self::middle(element)?;
+        #[cfg(debug_assertions)]
+        if std::env::var_os("VATRA_VOICE_WINDOW").is_some() {
+            return Err("a test would click with the mouse".into());
+        }
         unsafe {
             if GetAncestor(WindowFromPoint(spot), GA_ROOT) != GetAncestor(self.window, GA_ROOT) {
                 return Err("Another window is in the way.".into());
@@ -322,8 +446,18 @@ impl Desk {
         let element = self.element(index)?;
         unsafe {
             element.SetFocus().map_err(|error| error.message())?;
-            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) && pattern.SetValue(&words.into()).is_ok() {
-                return Ok(());
+            if let Ok(pattern) = element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                // What is in a password field is never read.
+                let secret = !element.CurrentIsPassword().is_ok_and(|secret| !secret.as_bool());
+                let value = || if secret { None } else { pattern.CurrentValue().ok().map(|value| value.to_string()) };
+                let before = value();
+                if pattern.SetValue(&words.into()).is_ok() {
+                    // Some fields say yes and keep what they had. Those get the words from the keyboard.
+                    let after = value();
+                    if after.is_none() || after != before || after.as_deref() == Some(words) {
+                        return Ok(());
+                    }
+                }
             }
         }
         self.keys(Key::SelectAll)?;
@@ -497,9 +631,39 @@ impl Picture {
     }
 }
 
+impl Picture {
+    /// Whether two places are the same one, give or take the size of a small button.
+    pub fn close(&self, a: (i32, i32), b: (i32, i32)) -> bool {
+        a.0.abs_diff(b.0) as i32 <= (self.area.right - self.area.left) / 64 && a.1.abs_diff(b.1) as i32 <= (self.area.bottom - self.area.top) / 64
+    }
+
+    /// Whether a place still looks as it did. A little movement is fine; another page or another window position isn't.
+    pub fn same_at(&self, other: &Picture, spot: (i32, i32)) -> bool {
+        if self.area != other.area || (self.width, self.height) != (other.width, other.height) {
+            return false;
+        }
+        let along = |at: i32, from: i32, to: i32| f64::from(at - from) / f64::from(to - from);
+        let (x, y) = (along(spot.0, self.area.left, self.area.right), along(spot.1, self.area.top, self.area.bottom));
+        let changed = (0..20 * 20).filter(|n| {
+            let (x, y) = (x + f64::from(n % 20 - 10) * 0.003, y + f64::from(n / 20 - 10) * 0.003);
+            self.light(x, y).abs_diff(other.light(x, y)) > 24
+        });
+        changed.count() <= 120
+    }
+}
+
 impl Desk {
     /// The window that was read last, as it looks now.
     pub fn picture(&mut self) -> Result<Picture, String> {
+        self.picture_near(None)
+    }
+
+    /// A closer look at the half of the window around a place.
+    pub fn detail(&mut self, spot: (i32, i32)) -> Result<Picture, String> {
+        self.picture_near(Some(spot))
+    }
+
+    fn picture_near(&mut self, near: Option<(i32, i32)>) -> Result<Picture, String> {
         const FAILED: &str = "The screen can't be seen.";
         unsafe {
             let mut area = RECT::default();
@@ -514,7 +678,14 @@ impl Desk {
             if wide < 40 || high < 40 {
                 return Err(FAILED.into());
             }
-            let width = wide.min(1280);
+            let (mut wide, mut high) = (wide, high);
+            if let Some(spot) = near {
+                (wide, high) = (wide / 2, high / 2);
+                area.left = (spot.0 - wide / 2).clamp(area.left, area.right - wide);
+                area.top = (spot.1 - high / 2).clamp(area.top, area.bottom - high);
+                (area.right, area.bottom) = (area.left + wide, area.top + high);
+            }
+            let width = if near.is_some() { 1024 } else { wide.min(1280) };
             let height = high * width / wide;
             let from = GetDC(None);
             // A test looks at its own window, which the person's windows may cover.
@@ -720,5 +891,49 @@ fn chord_down_up(keys: &[VIRTUAL_KEY]) -> Result<(), String> {
     let down = keys.iter().map(|key| key_input(*key, 0, KEYBD_EVENT_FLAGS(0)));
     let up = keys.iter().rev().map(|key| key_input(*key, 0, KEYEVENTF_KEYUP));
     let inputs: Vec<INPUT> = down.chain(up).collect();
-    if unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize == inputs.len() { Ok(()) } else { Err("Windows didn't allow pressing keys here.".into()) }
+    if unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize == inputs.len() {
+        return Ok(());
+    }
+    // Only some of it arrived. A key that stays down would change everything typed after it.
+    unsafe { SendInput(&inputs[keys.len()..], size_of::<INPUT>() as i32) };
+    Err("Windows didn't allow pressing keys here.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_that_may_have_worked_is_never_repeated() {
+        let failed = |code: u32| pressed(Err(windows::core::Error::from_hresult(windows::core::HRESULT(code as i32))));
+        assert_eq!(failed(UIA_E_NOTSUPPORTED), None);
+        assert_eq!(failed(UIA_E_TIMEOUT), Some(Ok(())));
+        assert_eq!(failed(UIA_E_ELEMENTNOTAVAILABLE), Some(Ok(())));
+        assert!(failed(0x8000_4005).is_some_and(|done| done.is_err()));
+    }
+
+    #[test]
+    fn a_number_fits_the_slider() {
+        assert_eq!(on_scale(40.0, true, 0.0, 10.0), Some(4.0));
+        assert_eq!(on_scale(4.0, false, 0.0, 10.0), Some(4.0));
+        assert_eq!(on_scale(40.0, false, 0.0, 1.0), Some(0.4));
+        assert_eq!(on_scale(400.0, true, 0.0, 10.0), None);
+    }
+
+    #[test]
+    fn a_counter_may_go_on_but_another_button_may_not() {
+        assert_eq!(letters("Inbox (4)"), letters("Inbox (5)"));
+        assert_ne!(letters("Play"), letters("Pause"));
+    }
+
+    #[tokio::test]
+    async fn what_nobody_waits_for_is_not_done_later() {
+        let (sender, jobs) = mpsc::channel::<Job>();
+        let hands = Hands(sender);
+        let late = hands.at_most(Duration::from_millis(20), |_| panic!("done although it was given up on")).await;
+        assert!(late.is_err_and(|_: String| true));
+        let job = jobs.recv().unwrap();
+        let mut desk = Desk::open().unwrap();
+        job(&mut desk);
+    }
 }

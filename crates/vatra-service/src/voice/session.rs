@@ -7,7 +7,7 @@ use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use vatra_voice::desk::{Hands, Picture, View};
-use vatra_voice::rules::{Key, Place, Said, Step, understand};
+use vatra_voice::rules::{Key, Place, Said, Step, already, understand};
 use vatra_voice::safety::{Care, care};
 use vatra_voice::sound::Heard;
 
@@ -64,6 +64,12 @@ pub enum Message {
     NeedWriter,
     NoBoard,
     Moved { name: String },
+    /// It is already set the way the person wants.
+    AlreadySo { name: String },
+    /// A slider, with where it is now.
+    Set { name: String },
+    /// Something else came to the place that was going to be pressed.
+    ScreenChanged,
     NotHere,
     Unsure,
     NothingChanged { name: String },
@@ -153,7 +159,7 @@ impl Work {
     /// Keeps the last few requests, with what came of them.
     fn remember(&self, request: &str) {
         let done = match &lock(&self.live).message {
-            Some(Message::Pressed { name } | Message::Opened { name } | Message::Wrote { name } | Message::Moved { name } | Message::Shown { name }) => name.clone(),
+            Some(Message::Pressed { name } | Message::Opened { name } | Message::Wrote { name } | Message::Moved { name } | Message::Set { name } | Message::Shown { name }) => name.clone(),
             Some(Message::Done | Message::Typed) => "done".into(),
             _ => return,
         };
@@ -248,7 +254,7 @@ impl Work {
                     _ => {
                         let picture = self.hands.at(|desk| desk.picture()).await??;
                         match self.seen(&picture, &what).await? {
-                            Some(spot) => {
+                            Some((spot, _)) => {
                                 self.hands.at(move |desk| desk.point_spot(spot)).await??;
                                 self.say(Message::Shown { name: what });
                             }
@@ -257,6 +263,7 @@ impl Work {
                     }
                 }
             }
+            Step::Set { what, number, percent, said } => return self.set(&what, number, percent, &said).await,
             Step::Move(from, to) => return self.move_piece(from, to).await,
             Step::Again => {
                 let steps = std::mem::take(&mut lock(&self.memory).steps);
@@ -310,13 +317,46 @@ impl Work {
         Ok(true)
     }
 
-    /// Where something is on the screen, by its looks.
-    async fn seen(&self, picture: &Picture, what: &str) -> Result<Option<(i32, i32)>, String> {
+    /// Sets a slider on the screen to a number. Without one, the words may still mean something else.
+    async fn set(&self, what: &str, number: f64, percent: bool, said: &str) -> Result<bool, String> {
+        let view = self.hands.at(|desk| desk.read()).await??;
+        let sliders: Vec<usize> = (0..view.items.len()).filter(|index| view.items[*index].kind == "slider").collect();
+        let wanted = simple(what);
+        let named: Vec<usize> = sliders.iter().copied().filter(|index| {
+            let name = simple(&view.items[*index].name);
+            !wanted.is_empty() && !name.is_empty() && (format!(" {name} ").contains(&format!(" {wanted} ")) || format!(" {wanted} ").contains(&format!(" {name} ")))
+        }).collect();
+        let index = match (&named[..], sliders.is_empty()) {
+            ([one], _) => *one,
+            (_, true) => return self.pursue(said).await,
+            _ => {
+                let mut options: Options = sliders.iter().map(|index| (format!("b{index}"), format!("Set the slider {}", view.items[*index].label()))).collect();
+                options.push(("none".into(), "None of these sliders is meant".into()));
+                let (id, sure) = self.brain.choose(said, &[], &[], &options).await?.into_iter().next().unwrap_or_default();
+                match id.strip_prefix('b').and_then(|n| n.parse().ok()) {
+                    Some(index) if sure >= ACT => index,
+                    _ => return self.pursue(said).await,
+                }
+            }
+        };
+        let now = self.hands.at(move |desk| desk.set(index, number, percent)).await??;
+        self.say(Message::Set { name: format!("{}: {now}", view.items[index].name) });
+        Ok(true)
+    }
+
+    /// Where something is on the screen, by its looks, and whether a closer second look found it in the same place.
+    /// One look alone was wrong nearly half of the time; two that agree were right about nine times in ten.
+    async fn seen(&self, picture: &Picture, what: &str) -> Result<Option<((i32, i32), bool)>, String> {
         if !self.brain.can_see().await {
             return Ok(None);
         }
-        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &picture.file);
-        Ok(self.brain.find(&encoded, what).await?.map(|(x, y)| picture.spot(x, y)))
+        let encode = |picture: &Picture| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &picture.file);
+        let Some((x, y)) = self.brain.find(&encode(picture), what).await? else { return Ok(None) };
+        let spot = picture.spot(x, y);
+        let detail = self.hands.at(move |desk| desk.detail(spot)).await??;
+        let again = self.brain.point(&encode(&detail), what).await?.map(|(x, y)| detail.spot(x, y));
+        // The first look sees the whole window and is right more often; the second only confirms it.
+        Ok(Some((spot, again.is_some_and(|again| picture.close(spot, again)))))
     }
 
     /// Clicks what only the eyes can find. None when it isn't there either.
@@ -327,18 +367,27 @@ impl Work {
         }
         self.say(Message::Looking);
         let before = self.hands.at(|desk| desk.picture()).await??;
-        let Some(spot) = self.seen(&before, &what).await? else { return Ok(None) };
+        let Some((spot, sure)) = self.seen(&before, &what).await? else { return Ok(None) };
         let name = self.hands.at(move |desk| desk.name_at(spot)).await?;
         let careful = care(&name, said);
         if careful == Care::Hide {
             return Ok(None);
         }
         // "Click the crown" names a thing. Anything vaguer gets a look at what was found first.
-        if !direct || careful == Care::Ask {
+        let mut expected = before.clone();
+        if !direct || !sure || careful == Care::Ask {
             self.hands.at(move |desk| desk.point_spot(spot)).await??;
+            // Things often light up under the mouse, so this is how it looks while the question waits.
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            expected = self.hands.at(|desk| desk.picture()).await??;
             if !self.agreed(Message::ConfirmSeen { name: what.clone() }).await {
                 return Ok(Some(false));
             }
+        }
+        let now = self.hands.at(|desk| desk.picture()).await??;
+        if !now.same_at(&expected, spot) {
+            self.say(Message::ScreenChanged);
+            return Ok(Some(false));
         }
         self.hands.at(move |desk| desk.click_spots(&[spot])).await??;
         tokio::time::sleep(Duration::from_millis(700)).await;
@@ -488,7 +537,7 @@ impl Work {
         while done.len() < MOST_STEPS {
             let first = done.is_empty();
             // Asked on its own, because next to a list of buttons it settles for "finished" too soon.
-            let names: Vec<String> = view.items.iter().take(60).map(|item| item.name.clone()).collect();
+            let names: Vec<String> = view.items.iter().take(60).map(|item| item.label()).collect();
             let more = !first && self.brain.finished(said, &done, &view.title, &names).await? < DONE;
             let (index, sure) = match self.best(said, &view, &done, more).await? {
                 Pick::Control(index, sure) => (index, sure),
@@ -513,6 +562,14 @@ impl Work {
                 }
             };
             let name = view.items[index].name.clone();
+            // A menu that is open, or a switch that is on. Lists of folders are left out: opening one means going there.
+            let item = &view.items[index];
+            if sure >= ASK && !matches!(item.kind, "item" | "tab") && already(&item.state, said) {
+                if first {
+                    self.say(Message::AlreadySo { name });
+                }
+                return Ok(true);
+            }
             if !first && (!more || sure < ASK || done.contains(&name)) {
                 return Ok(true);
             }
@@ -531,13 +588,17 @@ impl Work {
             if (sure < enough || care(&name, said) == Care::Ask) && !self.confirmed(&name).await {
                 return Ok(false);
             }
+            let looked = self.hands.at(|desk| desk.picture()).await?.ok();
             self.hands.at(move |desk| desk.press(index)).await??;
             self.say(Message::Pressed { name: name.clone() });
             let before = view.clone();
             let (after, changed) = self.hands.at(move |desk| desk.after(&before, Duration::from_millis(2500))).await??;
             if !changed {
-                // Many buttons change nothing that can be read, like "mute". That is only worth saying.
-                self.say(Message::NothingChanged { name });
+                // Some buttons change only what can be seen, like a picture. Without even that, it is worth saying.
+                let looks = self.hands.at(|desk| desk.picture()).await?.ok();
+                if !looks.zip(looked).is_some_and(|(after, before)| after.differs(&before)) {
+                    self.say(Message::NothingChanged { name });
+                }
                 return Ok(true);
             }
             done.push(name);
@@ -603,7 +664,9 @@ fn options(said: &str, view: &View, done: &[String]) -> Options {
         .items
         .iter()
         .enumerate()
-        .filter(|(_, item)| care(&item.name, said) != Care::Hide)
+        // Sliders are set to a number, not pressed. How a switch is set stays out: it made the model miss 5 of 28, and
+        // `already` decides that without it.
+        .filter(|(_, item)| item.kind != "slider" && care(&item.name, said) != Care::Hide)
         .map(|(index, item)| (format!("b{index}"), format!("Press the {} {}", item.kind, item.name)))
         .collect();
     if done.is_empty() {
@@ -777,7 +840,7 @@ mod tests {
     use vatra_voice::desk::Item;
 
     fn view(names: &[&str]) -> View {
-        View { items: names.iter().map(|name| Item { kind: "button", name: (*name).into() }).collect(), ..View::default() }
+        View { items: names.iter().map(|name| Item { kind: "button", name: (*name).into(), state: String::new() }).collect(), ..View::default() }
     }
 
     #[test]
@@ -786,6 +849,15 @@ mod tests {
         let ids = |said: &str| options(said, &view, &[]).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
         assert!(!ids("not chess").contains(&"b0".to_string()) && ids("not chess").contains(&"b1".to_string()));
         assert!(ids("close the message").contains(&"b0".to_string()));
+    }
+
+    #[test]
+    fn a_slider_is_not_pressed() {
+        let mut view = view(&["Captions", "Volume"]);
+        view.items[1].kind = "slider";
+        let options = options("captions", &view, &[]);
+        assert_eq!(options[0].1, "Press the button Captions");
+        assert!(!options.iter().any(|(id, _)| id == "b1"));
     }
 
     #[test]

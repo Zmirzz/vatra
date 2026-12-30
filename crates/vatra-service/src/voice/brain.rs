@@ -163,6 +163,11 @@ impl Brain {
         if !there.to_lowercase().starts_with("yes") {
             return Ok(None);
         }
+        self.point(picture, what).await
+    }
+
+    /// Where something is that surely is in the picture.
+    pub async fn point(&self, picture: &str, what: &str) -> Result<Option<(f64, f64)>, String> {
         let reply = self.look(picture, &format!("Where is {what}? Reply only with its center as JSON {{\"x\": 0-1000, \"y\": 0-1000}}, relative to the picture size."), 60).await?;
         Ok(match numbers(&reply)[..] {
             [x, y, ..] if x <= 1000.0 && y <= 1000.0 => Some((x / 1000.0, y / 1000.0)),
