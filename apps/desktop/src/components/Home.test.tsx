@@ -79,7 +79,7 @@ test("a new project can be added from the box, with or without a folder", async 
 test("claude cannot start until the subscription notice is accepted", async () => {
   renderIt();
   await userEvent.click(screen.getByRole("button", { name: /model: local/i }));
-  await userEvent.click(screen.getByRole("option", { name: "Claude Code" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Default model" }));
   await userEvent.type(box(), "Fix it{Enter}");
   expect(screen.getByRole("dialog").textContent).toContain("your account");
   expect(service.calls("sessions.create")).toHaveLength(0);

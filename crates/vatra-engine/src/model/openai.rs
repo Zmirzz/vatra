@@ -12,10 +12,12 @@ use super::sse::SseParser;
 use super::{
     Completion, ContextWindow, ImagePart, Message, ModelDriver, ModelError, ModelRequest, RawToolCall, TokenUsage,
 };
+use crate::choices::NO_THINKING;
 use crate::mcp::ToolDef;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const QUICK_TIMEOUT: Duration = Duration::from_secs(20);
 const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 const EXCERPT_CHARS: usize = 500;
 
@@ -32,6 +34,9 @@ pub struct OpenAiDriver {
     config: ModelConfig,
     window: OnceCell<ContextWindow>,
     headers: Vec<(String, String)>,
+    /// A llama.cpp server of Vatra's own, whose model is asked small questions about a turn.
+    local: bool,
+    skips_thinking: OnceCell<bool>,
 }
 
 impl OpenAiDriver {
@@ -39,12 +44,18 @@ impl OpenAiDriver {
         let http =
             reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build().expect("couldn't create the HTTP client");
         let window = OnceCell::new_with(config.context_window.map(|tokens| ContextWindow { tokens, estimated: false }));
-        OpenAiDriver { http, config, window, headers: Vec::new() }
+        OpenAiDriver { http, config, window, headers: Vec::new(), local: false, skips_thinking: OnceCell::new() }
     }
 
     /// Headers sent with every request, for services that want to know the client.
     pub fn with_headers(mut self, headers: Vec<(String, String)>) -> OpenAiDriver {
         self.headers = headers;
+        self
+    }
+
+    /// Says that the server is Vatra's own llama.cpp, which costs nothing to ask and has a switch for thinking.
+    pub fn with_local_server(mut self) -> OpenAiDriver {
+        self.local = true;
         self
     }
 
@@ -63,10 +74,14 @@ impl OpenAiDriver {
     /// llama.cpp serves /props beside the /v1 of its base URL, not under it. The key isn't sent: this
     /// is a probe, and other servers don't have the route anyway.
     async fn probe_props(&self) -> Option<u64> {
+        let props = self.props().await?;
+        props["default_generation_settings"]["n_ctx"].as_u64().or(props["n_ctx"].as_u64())
+    }
+
+    async fn props(&self) -> Option<Value> {
         let root = self.base_url().strip_suffix("/v1").unwrap_or(self.base_url());
         let response = self.http.get(format!("{root}/props")).timeout(PROBE_TIMEOUT).send().await.ok()?;
-        let props: Value = response.error_for_status().ok()?.json().await.ok()?;
-        props["default_generation_settings"]["n_ctx"].as_u64().or(props["n_ctx"].as_u64())
+        response.error_for_status().ok()?.json().await.ok()
     }
 
     fn body(&self, request: &ModelRequest) -> Value {
@@ -79,8 +94,10 @@ impl OpenAiDriver {
         if !request.tools.is_empty() {
             body["tools"] = Value::Array(request.tools.iter().map(tool_json).collect());
         }
-        if let Some(effort) = &request.effort {
-            body["reasoning_effort"] = json!(effort);
+        match request.effort.as_deref() {
+            Some(NO_THINKING) if self.local => body["chat_template_kwargs"] = json!({"enable_thinking": false}),
+            Some(effort) => body["reasoning_effort"] = json!(effort),
+            None => {}
         }
         body
     }
@@ -145,6 +162,39 @@ impl ModelDriver for OpenAiDriver {
 
     fn supports_images(&self) -> bool {
         true
+    }
+
+    async fn quick_answer(&self, system: &str, question: &str, max_tokens: u32) -> Option<String> {
+        if !self.local {
+            return None;
+        }
+        let body = json!({
+            "model": self.config.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": question}],
+            "max_tokens": max_tokens,
+            "temperature": 0,
+            "chat_template_kwargs": {"enable_thinking": false},
+        });
+        let mut builder = self.http.post(format!("{}/chat/completions", self.base_url())).json(&body).timeout(QUICK_TIMEOUT);
+        if let Some(key) = &self.config.api_key {
+            builder = builder.bearer_auth(key);
+        }
+        let reply: Value = builder.send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+        reply["choices"][0]["message"]["content"].as_str().map(String::from)
+    }
+
+    async fn can_skip_thinking(&self) -> bool {
+        if !self.local {
+            return false;
+        }
+        // The template of a model that can do both reads this switch.
+        *self
+            .skips_thinking
+            .get_or_init(|| async {
+                let props = self.props().await.unwrap_or_default();
+                props["chat_template"].as_str().is_some_and(|template| template.contains("enable_thinking"))
+            })
+            .await
     }
 }
 

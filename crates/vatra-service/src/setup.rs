@@ -319,13 +319,14 @@ pub async fn provider_models(url: &str) -> Result<Vec<Value>, String> {
     Ok(models
         .into_iter()
         .map(|model| {
+            // Servers the person runs, like vLLM and Ollama, don't say what a model supports; that isn't a no.
             let tools = model["supported_parameters"]
                 .as_array()
-                .is_some_and(|parameters| parameters.iter().any(|parameter| parameter == "tools"));
+                .is_none_or(|parameters| parameters.iter().any(|parameter| parameter == "tools"));
             let free = model["pricing"]["prompt"].as_str() == Some("0") && model["pricing"]["completion"].as_str() == Some("0");
             serde_json::json!({
                 "id": model["id"],
-                "name": model["name"],
+                "name": model["name"].as_str().or(model["id"].as_str()),
                 "tools": tools,
                 "free": free,
                 "contextLength": model["context_length"],

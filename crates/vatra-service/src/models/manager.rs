@@ -291,6 +291,7 @@ impl ModelManager {
         let jobs: Vec<Job> = chosen
             .files
             .iter()
+            .chain(chosen.adapter.iter())
             .chain(mmproj.iter())
             .map(|file| {
                 let url = self.hf.resolve_url(repo, &file.path);
@@ -316,6 +317,7 @@ impl ModelManager {
             settings: ModelSettings {
                 ctx: default_ctx(facts.as_ref()),
                 mmproj: mmproj.as_ref().map(|_| jobs.last().expect("mmproj job").dest.clone()),
+                adapter: chosen.adapter.as_ref().map(|_| jobs[chosen.files.len()].dest.clone()),
                 fit: None,
             },
             facts,
@@ -355,7 +357,7 @@ impl ModelManager {
             files: vec![path.to_path_buf()],
             sha256: Vec::new(),
             size_bytes: std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0),
-            settings: ModelSettings { ctx: default_ctx(Some(&facts)), mmproj: None, fit: None },
+            settings: ModelSettings { ctx: default_ctx(Some(&facts)), mmproj: None, adapter: None, fit: None },
             facts: Some(facts),
             added_by: AddedBy::Path,
             created_at: now(),
@@ -385,7 +387,7 @@ impl ModelManager {
             .map(|model| InstalledView {
                 agent: model.agent(),
                 running: running.as_deref() == Some(model.slug.as_str()),
-                missing: !model.path().is_file(),
+                missing: model.missing_file().is_some(),
                 model,
             })
             .collect()
@@ -405,9 +407,9 @@ impl ModelManager {
         if model.added_by == AddedBy::Download {
             let others = self.local_models();
             let shared = |file: &PathBuf| {
-                others.iter().any(|other| other.slug != model.slug && other.settings.mmproj.as_ref() == Some(file))
+                others.iter().any(|other| other.slug != model.slug && [&other.settings.mmproj, &other.settings.adapter].contains(&&Some(file.clone())))
             };
-            for file in model.files.iter().chain(model.settings.mmproj.iter().filter(|file| !shared(file))) {
+            for file in model.files.iter().chain(model.settings.mmproj.iter().chain(&model.settings.adapter).filter(|file| !shared(file))) {
                 let _ = std::fs::remove_file(file);
                 // Empty folders up to the models folder go too.
                 for dir in file.ancestors().skip(1).take_while(|dir| dir.starts_with(&self.models_dir) && *dir != self.models_dir) {
@@ -433,8 +435,8 @@ impl ModelManager {
     /// The running server for a local agent, started if needed, with a guard that keeps it while a turn uses it.
     pub async fn resolve(&self, agent: &str) -> Result<(LocalModel, RunningServer, TurnGuard), String> {
         let model = self.model_for(agent).ok_or_else(|| format!("unknown local model `{agent}`"))?;
-        if !model.path().is_file() {
-            return Err(format!("the model file is missing: {}", model.path().display()));
+        if let Some(file) = model.missing_file() {
+            return Err(format!("the model file is missing: {}", file.display()));
         }
         let (server, guard) = self.server.ensure(&model).await.map_err(|error: ServerError| error.to_string())?;
         Ok((model, server, guard))
@@ -476,7 +478,12 @@ impl ModelManager {
 
     /// The settings a check of a local model is compared against, to see whether it is stale.
     pub fn settings_key(&self, model: &LocalModel) -> String {
-        json!({ "ctx": model.settings.ctx, "mmproj": model.settings.mmproj, "file": model.path() }).to_string()
+        let mut key = json!({ "ctx": model.settings.ctx, "mmproj": model.settings.mmproj, "file": model.path() });
+        // Only when there is one, so checks made before adapters existed stay valid.
+        if let Some(adapter) = &model.settings.adapter {
+            key["adapter"] = json!(adapter);
+        }
+        key.to_string()
     }
 
     pub fn record_check(&self, record: &super::check::CheckRecord, consented_cost: bool) -> Result<(), String> {

@@ -163,6 +163,7 @@ impl ModelFacts {
             head_count: arch_value("attention.head_count").and_then(head_count_max),
             head_count_kv: arch_value("attention.head_count_kv")
                 .map(|v| per_layer_heads(v, block_count))
+                .map(|heads| only_full_attention(heads, arch_num("full_attention_interval")))
                 .unwrap_or_default(),
             key_length: arch_num("attention.key_length"),
             value_length: arch_num("attention.value_length"),
@@ -180,6 +181,18 @@ impl ModelFacts {
             architecture,
         }
     }
+}
+
+/// Hybrid models like Qwen 3.5 keep a KV cache on every `interval`th layer only; the others get no heads.
+fn only_full_attention(mut heads: Vec<u32>, interval: Option<u64>) -> Vec<u32> {
+    if let Some(interval) = interval.filter(|interval| *interval > 1) {
+        for (layer, count) in (1u64..).zip(heads.iter_mut()) {
+            if layer % interval != 0 {
+                *count = 0;
+            }
+        }
+    }
+    heads
 }
 
 /// The largest value of an array, or the scalar itself.

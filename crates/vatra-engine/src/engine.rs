@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -14,6 +15,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use vatra_core::{Agent, AgentError, AuditEntry, Event, ProcessGroup, Store, StoreError, TurnOutcome, TurnRequest};
 use vatra_extensions::Skill;
 
+use crate::choices::{NO_THINKING, answers_directly, pick_tools};
 use crate::compaction::{
     compact, compact_threshold, estimate_tokens, fit_result, regrowth_tokens, summary_message, trim_oldest_results,
 };
@@ -128,6 +130,8 @@ pub struct EngineAgent {
     session_id: Option<i64>,
     /// The effort a person picked for the turn. It wins over the effort a skill asks for.
     effort_override: Option<String>,
+    /// Set when a local model said this turn can be answered without thinking first.
+    direct: AtomicBool,
     /// What every agent knows about the person, as the prompt carries it. Read again by each turn's agent.
     profile: Option<String>,
 }
@@ -165,6 +169,7 @@ impl EngineAgent {
             audit: setup.audit,
             session_id: setup.session_id,
             effort_override: None,
+            direct: AtomicBool::new(false),
             profile: None,
         }
     }
@@ -185,7 +190,8 @@ impl EngineAgent {
         if let Some(effort) = &self.effort_override {
             return Some(effort.clone());
         }
-        self.extensions.as_ref().and_then(|extensions| extensions.session.effort())
+        let asked = self.extensions.as_ref().and_then(|extensions| extensions.session.effort());
+        asked.or_else(|| self.direct.load(Ordering::Relaxed).then(|| NO_THINKING.to_string()))
     }
 
     /// The instructions of the skills run in the session, which a summary keeps after it.
@@ -716,6 +722,21 @@ impl Agent for EngineAgent {
                 messages.push(Message::User { text, images: vec![] });
             }
             // The skills may have turned tools off, which applies from the first step.
+            tools = self.visible_tools(&deferred);
+            tools_tokens = estimate_tokens(&[], &tools);
+        }
+
+        // Long thinking over a greeting or a simple action is time the person only waits.
+        let direct = self.effort_override.is_none() && answers_directly(self.driver.as_ref(), &request.prompt).await;
+        self.direct.store(direct, Ordering::Relaxed);
+        // Small models rarely think of looking for a tool they don't see, so the likely ones are there from the start.
+        let mut waiting: Vec<ToolDef> = self.hub.tools().into_iter().filter(|tool| deferred.names.contains(&tool.name)).collect();
+        waiting.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut likely = pick_tools(self.driver.as_ref(), &request.prompt, &waiting).await;
+        likely.retain(|name| deferred.pending(name));
+        if !likely.is_empty() {
+            emit(&sink, Event::ToolsLoaded { names: likely.clone() })?;
+            deferred.loaded.extend(likely);
             tools = self.visible_tools(&deferred);
             tools_tokens = estimate_tokens(&[], &tools);
         }

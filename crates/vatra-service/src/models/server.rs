@@ -340,6 +340,9 @@ pub fn args(install: &LlamaInstall, model: &LocalModel, port: u16, ngl: Option<u
     } else if let Some(layers) = ngl.or_else(|| model.settings.fit.as_ref().and_then(|fit| fit.gpu_layers.parse().ok())) {
         args.extend(["-ngl".into(), layers.to_string().into()]);
     }
+    if let Some(adapter) = &model.settings.adapter {
+        args.extend(["--lora".into(), adapter.into()]);
+    }
     if let (true, Some(mmproj)) = (caps.mmproj, &model.settings.mmproj) {
         args.extend(["--mmproj".into(), mmproj.into()]);
     }
@@ -358,6 +361,7 @@ pub async fn fit_params(install: &LlamaInstall, model: &LocalModel) -> Option<Fi
     let mut command = Command::new(program);
     command
         .args(["-m".as_ref(), model.path().as_os_str(), "-c".as_ref(), model.settings.ctx.to_string().as_ref()])
+        .args(model.settings.adapter.iter().flat_map(|adapter| ["--lora".as_ref(), adapter.as_os_str()]))
         .stdin(Stdio::null())
         .kill_on_drop(true);
     #[cfg(windows)]

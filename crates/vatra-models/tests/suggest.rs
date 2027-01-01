@@ -15,6 +15,7 @@ fn variant(name: &str, size: u64) -> Variant {
         name: name.into(),
         files: vec![],
         size,
+        adapter: None,
         mmproj: vec![],
     }
 }
@@ -47,6 +48,7 @@ fn entry(repo: &str, tasks: &[Task]) -> SuggestionEntry {
         tasks: tasks.to_vec(),
         params_b: 8.0,
         note: "A note.".into(),
+        preferred: false,
     }
 }
 
@@ -226,4 +228,15 @@ fn split_prefers_q4_over_bigger_quants() {
     let (picked, estimate) = pick_variant(&variants, Some(&facts()), 32_768, &budget).unwrap();
     assert_eq!(estimate.fit, Fit::Split);
     assert_eq!(picked.name, "Q4_K_M");
+}
+
+#[test]
+fn preferred_leads_when_the_card_helps() {
+    let preferred = SuggestionEntry { preferred: true, ..entry("a/preferred", &[Task::Everyday]) };
+    let list = SuggestionList { verified_on: "2027-01-01".into(), entries: vec![entry("a/small", &[Task::Everyday]), preferred] };
+    let lookup = |repo: &str| Some((vec![variant("Q4_K_M", if repo == "a/small" { gib(10) } else { gib(60) })], Some(facts())));
+    let first = |budget: MemoryBudget| suggest(Task::Everyday, &budget, &list, &lookup)[0].repo.clone();
+    assert_eq!(first(budget(Some(8), 32)), "a/preferred", "ahead of one that fits whole");
+    assert_eq!(first(budget(None, 32)), "a/small", "no graphics card");
+    assert_eq!(first(budget(Some(8), 0)), "a/small", "too large");
 }

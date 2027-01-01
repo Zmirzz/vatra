@@ -105,7 +105,7 @@ test("choosing another agent hands the work over and opens the new session", asy
   service.results["sessions.list"] = [session(1), session(9, { agent: "claude" })];
   render(ui(1));
   await userEvent.click(screen.getByRole("button", { name: "Model: local" }));
-  await userEvent.click(screen.getByRole("option", { name: "Claude Code" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Default model" }));
   await userEvent.type(screen.getByRole("textbox", { name: /what should it do/i }), "continue");
   await userEvent.click(screen.getByRole("button", { name: "Hand over" }));
   await flush();
@@ -117,7 +117,7 @@ test("choosing another agent hands the work over and opens the new session", asy
 test("handing over to claude asks for the subscription notice first", async () => {
   render(ui(1));
   await userEvent.click(screen.getByRole("button", { name: "Model: local" }));
-  await userEvent.click(screen.getByRole("option", { name: "Claude Code" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Default model" }));
   await userEvent.type(screen.getByRole("textbox", { name: /what should it do/i }), "continue");
   await userEvent.click(screen.getByRole("button", { name: "Hand over" }));
   expect(screen.getAllByRole("dialog").at(-1)?.textContent).toContain("your account");
@@ -127,7 +127,7 @@ test("handing over to claude asks for the subscription notice first", async () =
 test("a handover needs a task", async () => {
   render(ui(1));
   await userEvent.click(screen.getByRole("button", { name: "Model: local" }));
-  await userEvent.click(screen.getByRole("option", { name: "Claude Code" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Default model" }));
   await userEvent.click(screen.getByRole("button", { name: "Hand over" }));
   expect(screen.getByRole("alert").textContent).toContain("what it should do");
 });

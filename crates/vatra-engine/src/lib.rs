@@ -1,3 +1,4 @@
+mod choices;
 mod compaction;
 mod engine;
 mod inject;

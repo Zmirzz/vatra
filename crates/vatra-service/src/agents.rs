@@ -502,6 +502,9 @@ impl ConfigAgents {
         };
         let driver: Arc<dyn ModelDriver> = match kind {
             "anthropic" => Arc::new(AnthropicDriver::new(config)),
+            _ if name.starts_with(AGENT_PREFIX) && !self.config.agents.contains_key(name) => {
+                Arc::new(OpenAiDriver::new(config).with_local_server())
+            }
             _ => Arc::new(OpenAiDriver::new(config)),
         };
         Ok(with_retries(driver))

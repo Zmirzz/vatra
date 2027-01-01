@@ -10,7 +10,7 @@ export const pickerEn = {
   chat: { delete: "Delete conversation", confirm: "Delete this conversation for good? Its messages can't be brought back.", deleteNow: "Delete", keep: "Keep it", failed: "Couldn't delete it." },
   picker: {
     loading: "Loading available models\u2026", loadFailed: "Couldn't load these models. Close and reopen to try again.",
-    defaults: "Back to the default model", automatic: "Default", effort: "Thinking effort",
+    defaults: "Back to the default model", defaultModel: "Default model", automatic: "Default", effort: "Thinking effort",
     effortNames: { low: "Low", medium: "Medium", high: "High", xhigh: "Very high", max: "Maximum", minimal: "Minimal", none: "None" },
     label: "Model",
     search: "Search models…",
@@ -29,6 +29,7 @@ export const pickerEn = {
     accountCard: { title: "My Claude or ChatGPT account", help: "Sign in with the account you already have. No keys to copy." },
     keyCard: { title: "A service with a key", help: "OpenRouter, OpenAI and others. Paste the key and the models show up on their own." },
     localCard: { title: "A model on my computer", help: "Free and private. We suggest one that fits your computer." },
+    runningCard: { title: (name: string) => `${name} is running here`, help: (models: string[]) => `Use ${models.slice(0, 2).join(", ")}${models.length > 2 ? ` and ${models.length - 2} more` : ""}. Free and private.` },
     bringCard: { title: "Bring over from Claude Code or Codex", help: "Only the connections, skills and projects you pick." },
     back: "Back",
     close: "Close",
@@ -134,7 +135,7 @@ export const pickerRo: typeof pickerEn = {
   chat: { delete: "Șterge conversația", confirm: "Ștergi definitiv această conversație? Mesajele ei nu mai pot fi aduse înapoi.", deleteNow: "Șterge", keep: "Las-o", failed: "Nu s-a putut șterge." },
   picker: {
     loading: "Se \u00eencarc\u0103 modelele disponibile\u2026", loadFailed: "Nu am putut \u00eenc\u0103rca modelele. \u00cenchide \u0219i redeschide pentru a re\u00eencerca.",
-    defaults: "Revino la modelul implicit", automatic: "Implicit", effort: "C\u00e2t s\u0103 g\u00e2ndeasc\u0103",
+    defaults: "Revino la modelul implicit", defaultModel: "Model implicit", automatic: "Implicit", effort: "C\u00e2t s\u0103 g\u00e2ndeasc\u0103",
     effortNames: { low: "Pu\u021bin", medium: "Mediu", high: "Mult", xhigh: "Foarte mult", max: "Maxim", minimal: "Minim", none: "Deloc" },
     label: "Model",
     search: "Caută un model…",
@@ -153,6 +154,7 @@ export const pickerRo: typeof pickerEn = {
     accountCard: { title: "Contul meu Claude sau ChatGPT", help: "Te conectezi cu contul pe care îl ai deja. Nu copiezi nicio cheie." },
     keyCard: { title: "Un serviciu cu cheie", help: "OpenRouter, OpenAI și altele. Lipești cheia, iar modelele apar singure." },
     localCard: { title: "Un model pe calculatorul meu", help: "Gratuit și privat. Îți propunem unul potrivit pentru calculatorul tău." },
+    runningCard: { title: (name: string) => `${name} rulează aici`, help: (models: string[]) => `Folosește ${models.slice(0, 2).join(", ")}${models.length > 2 ? ` și încă ${models.length - 2}` : ""}. Gratuit și privat.` },
     bringCard: { title: "Preia din Claude Code sau Codex", help: "Doar conexiunile, skill-urile și proiectele pe care le alegi." },
     back: "Înapoi",
     close: "Închide",

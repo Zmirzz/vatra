@@ -205,3 +205,18 @@ fn max_gpu_ctx_monotonic() {
         None
     );
 }
+
+#[test]
+fn hybrid_layers_keep_no_kv_cache() {
+    use vatra_models::gguf::{GgufHeader, GgufValue};
+    let number = |key: &str, value: u32| (format!("qwen35.{key}"), GgufValue::U32(value));
+    let kv = [
+        ("general.architecture".to_string(), GgufValue::String("qwen35".into())),
+        number("block_count", 8),
+        number("attention.head_count", 16),
+        number("attention.head_count_kv", 4),
+        number("full_attention_interval", 4),
+    ];
+    let facts = ModelFacts::from_header(&GgufHeader { version: 3, tensor_count: 0, kv: kv.into_iter().collect() });
+    assert_eq!(facts.head_count_kv, [0, 0, 0, 4, 0, 0, 0, 4]);
+}

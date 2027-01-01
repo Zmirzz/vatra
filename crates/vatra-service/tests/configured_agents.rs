@@ -347,3 +347,17 @@ fn asking_an_acp_agent_for_its_models_works_outside_any_project() {
     let found = ConfigAgents::new(config).acp_config(&request).unwrap();
     assert!(found.cwd.ends_with("chats"), "{:?}", found.cwd);
 }
+
+#[tokio::test]
+async fn models_of_a_server_like_vllm_are_usable() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "object": "list", "data": [{ "id": "Ajax", "object": "model", "owned_by": "vllm", "max_model_len": 32768 }]
+        })))
+        .mount(&server)
+        .await;
+    let models = provider_models(&format!("{}/v1/models", server.uri())).await.unwrap();
+    assert_eq!((&models[0]["name"], &models[0]["tools"]), (&serde_json::json!("Ajax"), &serde_json::json!(true)));
+}

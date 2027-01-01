@@ -47,7 +47,7 @@ fn model_at(dir: &Path, name: &str, mode: &str) -> LocalModel {
         size_bytes: 18,
         facts: None,
         added_by: AddedBy::Path,
-        settings: ModelSettings { ctx: 32_768, mmproj: None, fit: None },
+        settings: ModelSettings { ctx: 32_768, mmproj: None, adapter: None, fit: None },
         created_at: 0,
     }
 }
@@ -473,4 +473,46 @@ fn repo_paths_cannot_leave_the_models_folder() {
     for bad in ["../x.gguf", "a/../../x.gguf", "C:/x.gguf", r"a\..\x.gguf", "/abs.gguf", "a//b", "./a"] {
         assert!(safe_join(base, bad).is_err(), "{bad}");
     }
+}
+
+#[tokio::test]
+async fn an_adapter_is_downloaded_loaded_and_removed_with_its_model() {
+    let data = gguf_bytes();
+    let hf = MockServer::start().await;
+    let file = |name: &str| serde_json::json!({ "type": "file", "path": name, "size": data.len(), "lfs": { "oid": sha(&data), "size": data.len() } });
+    let names = ["tiny-base-Q4_K_M.gguf", "tiny-adapter-f32.gguf", "mmproj-tiny-f16.gguf"];
+    Mock::given(method("GET"))
+        .and(path("/api/models/owner/Tiny-GGUF"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "gated": false })))
+        .mount(&hf)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/models/owner/Tiny-GGUF/tree/main"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(names.map(file))))
+        .mount(&hf)
+        .await;
+    for name in names {
+        Mock::given(method("GET"))
+            .and(path(format!("/owner/Tiny-GGUF/resolve/main/{name}")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(data.clone()))
+            .mount(&hf)
+            .await;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let models = manager(dir.path(), Some(&format!("{}/", hf.uri())));
+    let model = models.download("owner/Tiny-GGUF", "Q4_K_M", true).await.unwrap();
+    let folder = dir.path().join("models").join("owner").join("Tiny-GGUF");
+    let adapter = folder.join("tiny-adapter-f32.gguf");
+    assert_eq!(model.settings.adapter.as_ref(), Some(&adapter));
+    assert_eq!(model.settings.mmproj, Some(folder.join("mmproj-tiny-f16.gguf")));
+    assert_eq!(model.size_bytes, 3 * data.len() as u64);
+    let args = args(&install(LlamaCaps::default()), &models.local_models()[0], 1, None);
+    assert!(args.windows(2).any(|pair| pair[0] == "--lora" && pair[1] == adapter.as_os_str()), "{args:?}");
+
+    std::fs::rename(&adapter, folder.join("away")).unwrap();
+    assert!(models.installed().await[0].missing);
+    assert!(models.start(&model.slug).await.unwrap_err().contains("tiny-adapter-f32.gguf"), "never run without it");
+    std::fs::rename(folder.join("away"), &adapter).unwrap();
+    models.remove(&model.slug).await.unwrap();
+    assert!(!folder.exists());
 }

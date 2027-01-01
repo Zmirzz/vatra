@@ -19,7 +19,8 @@ use vatra_engine::{
     NoQuestions, PermissionPolicy, Tool, ToolContext, ToolDef, ToolRegistry, deferred_split, read_tool,
     tool_search_tool,
 };
-use wiremock::MockServer;
+use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const FILLER: &str = "mcp__demo__filler_042";
 
@@ -108,6 +109,29 @@ async fn turn_as(
     history: Vec<Event>,
     session: &Path,
 ) -> Vec<Event> {
+    let model: Arc<dyn ModelDriver> = Arc::new(model(server, tokens));
+    let driver = if vision { model } else { Arc::new(NoVision(model)) };
+    turn_with(approver, driver, servers, extra, history, session).await
+}
+
+fn model(server: &MockServer, tokens: u64) -> OpenAiDriver {
+    OpenAiDriver::new(ModelConfig {
+        base_url: server.uri(),
+        model: "m".into(),
+        api_key: None,
+        context_window: Some(tokens),
+    })
+}
+
+/// Runs one turn on the driver given.
+async fn turn_with(
+    approver: Arc<dyn Approver>,
+    driver: Arc<dyn ModelDriver>,
+    servers: Vec<McpServerConfig>,
+    extra: Vec<Arc<dyn Tool>>,
+    history: Vec<Event>,
+    session: &Path,
+) -> Vec<Event> {
     let hub = Arc::new(McpHub::new(servers, ExpandVars::default()));
     hub.ensure_connected().await;
     let mut registry = ToolRegistry::default();
@@ -118,13 +142,6 @@ async fn turn_as(
     for tool in extra {
         registry.register(tool);
     }
-    let model: Arc<dyn ModelDriver> = Arc::new(OpenAiDriver::new(ModelConfig {
-        base_url: server.uri(),
-        model: "m".into(),
-        api_key: None,
-        context_window: Some(tokens),
-    }));
-    let driver = if vision { model } else { Arc::new(NoVision(model)) };
     let (events, _) = mpsc::unbounded_channel();
     let agent = EngineAgent::new(EngineSetup {
         name: "local".into(),
@@ -457,4 +474,64 @@ async fn local_model_with_200_tools_still_gets_a_short_request() {
     let body = body_of(&server, 0).await;
     assert_eq!(tool_names(&body), ["ToolSearch"]);
     assert!(body.to_string().len() < 8_000, "{} characters", body.to_string().len());
+}
+
+/// A local server whose model says THINK or DIRECT, picks tool number `pick`, and then answers.
+async fn local_server(thinking: &str, pick: &str) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/props"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"chat_template": "{% if enable_thinking %}"})))
+        .mount(&server)
+        .await;
+    for (asked, answer) in [("You sort requests", thinking), ("You pick tools", pick), ("", "ok")] {
+        Mock::given(method("POST"))
+            .and(body_string_contains(asked))
+            .respond_with(ResponseTemplate::new(200).set_body_json(text(answer)))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+/// The body of the request that carries the turn itself: the last one.
+async fn turn_body(server: &MockServer) -> Value {
+    server.received_requests().await.unwrap().last().unwrap().body_json().unwrap()
+}
+
+#[tokio::test]
+async fn a_local_model_gets_the_tools_it_picked_and_skips_thinking() {
+    let server = local_server("DIRECT", "2, 3").await;
+    let driver = Arc::new(model(&server, 8_000).with_local_server());
+    let some = || vec![fixture_with("demo", &["--many", "100"])];
+    let events = turn_with(Arc::new(AllowAll), driver, some(), vec![], vec![], &session_dir("picked")).await;
+    let body = turn_body(&server).await;
+    let loaded = events.iter().find_map(|event| match event {
+        Event::ToolsLoaded { names } => Some(names.clone()),
+        _ => None,
+    });
+    let loaded = loaded.expect("the picked tools are journaled, so later turns keep them");
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(tool_names(&body)[1..], loaded[..]);
+    assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(body.get("reasoning_effort").is_none());
+}
+
+#[tokio::test]
+async fn a_hard_request_keeps_thinking_and_no_pick_changes_nothing() {
+    let server = local_server("THINK", "0").await;
+    let driver = Arc::new(model(&server, 8_000).with_local_server());
+    let some = vec![fixture_with("demo", &["--many", "100"])];
+    let events = turn_with(Arc::new(AllowAll), driver, some, vec![], vec![], &session_dir("hard")).await;
+    let body = turn_body(&server).await;
+    assert!(body.get("chat_template_kwargs").is_none());
+    assert_eq!(tool_names(&body), ["ToolSearch"]);
+    assert!(!events.iter().any(|event| matches!(event, Event::ToolsLoaded { .. })));
+}
+
+#[tokio::test]
+async fn a_model_that_is_not_local_is_never_asked() {
+    let server = sequence(vec![text("ok")]).await;
+    turn(&server, 8_000, vec![many()], vec![], true, vec![], &session_dir("not-asked")).await;
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
