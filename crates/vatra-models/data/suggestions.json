@@ -2,6 +2,14 @@
   "verifiedOn": "2026-11-03",
   "entries": [
     {
+      "family": "Ajax",
+      "repo": "pewdsiepie/Ajax-9B-GGUF",
+      "tasks": ["everyday", "longDocuments", "vision", "coding"],
+      "paramsB": 9,
+      "note": "PewDiePie's fine-tune of Qwen 3.5 9B for web search and tool use. Refusals removed.",
+      "preferred": true
+    },
+    {
       "family": "Qwen3",
       "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
       "tasks": ["everyday", "coding"],

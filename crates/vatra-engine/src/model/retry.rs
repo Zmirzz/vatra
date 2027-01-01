@@ -60,4 +60,12 @@ impl ModelDriver for Retrying {
     fn supports_images(&self) -> bool {
         self.driver.supports_images()
     }
+
+    async fn quick_answer(&self, system: &str, question: &str, max_tokens: u32) -> Option<String> {
+        self.driver.quick_answer(system, question, max_tokens).await
+    }
+
+    async fn can_skip_thinking(&self) -> bool {
+        self.driver.can_skip_thinking().await
+    }
 }

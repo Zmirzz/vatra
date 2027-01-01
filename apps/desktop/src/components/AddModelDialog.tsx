@@ -1,4 +1,4 @@
-import { Cpu, Download, KeyRound, UserRound } from "lucide-react";
+import { Cpu, Download, KeyRound, Server, UserRound } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { copy } from "../copy";
 import { openExternal } from "../hub/openExternal";
@@ -24,6 +24,8 @@ function Card({ icon, title, help, onClick }: { icon: ReactNode; title: string; 
 export function AddModelDialog({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>("choose");
   const [result, setResult] = useState<SaveResult | null>(null);
+  const [service, setService] = useState<string | undefined>();
+  const running = useRunningServers();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -43,8 +45,9 @@ export function AddModelDialog({ onClose }: { onClose: () => void }) {
           <>
             <p className="help">{copy.add.intro}</p>
             <div className="add-cards">
+              {running.map((server) => <Card key={server.id} icon={<Server size={18} />} title={copy.add.runningCard.title(server.name)} help={copy.add.runningCard.help(server.models)} onClick={() => { setService(server.id); setStep("key"); }} />)}
               <Card icon={<UserRound size={18} />} title={copy.add.accountCard.title} help={copy.add.accountCard.help} onClick={() => setStep("account")} />
-              <Card icon={<KeyRound size={18} />} title={copy.add.keyCard.title} help={copy.add.keyCard.help} onClick={() => setStep("key")} />
+              <Card icon={<KeyRound size={18} />} title={copy.add.keyCard.title} help={copy.add.keyCard.help} onClick={() => { setService(undefined); setStep("key"); }} />
               <Card icon={<Cpu size={18} />} title={copy.add.localCard.title} help={copy.add.localCard.help} onClick={() => open("models")} />
               <Card icon={<Download size={18} />} title={copy.add.bringCard.title} help={copy.add.bringCard.help} onClick={() => open("import")} />
             </div>
@@ -53,7 +56,7 @@ export function AddModelDialog({ onClose }: { onClose: () => void }) {
 
         {step === "account" ? <AccountChoices onSaved={saved} /> : null}
 
-        {step === "key" ? <KeyServiceForm onSaved={saved} /> : null}
+        {step === "key" ? <KeyServiceForm key={service} initial={service} onSaved={saved} /> : null}
 
         {step === "done" ? (
           <>
@@ -69,6 +72,28 @@ export function AddModelDialog({ onClose }: { onClose: () => void }) {
       </div>
     </div>
   );
+}
+
+/** Programs like vLLM, Ollama and LM Studio that are serving models on this computer right now. */
+function useRunningServers() {
+  const client = useClient();
+  const [running, setRunning] = useState<{ id: string; name: string; models: string[] }[]>([]);
+  useEffect(() => {
+    let live = true;
+    const look = async () => {
+      const providers = (await client.call<Provider[]>("agents.providers", {})) ?? [];
+      const local = providers.filter((item) => item.modelsUrl?.startsWith("http://localhost:"));
+      // One that isn't running refuses at once, which only means there is nothing to offer.
+      const found = await Promise.all(local.map(async (item) => ({
+        id: item.id, name: item.name,
+        models: (await client.call<ProviderModel[]>("agents.provider_models", { provider: item.id }).catch(() => [])).map((model) => model.name),
+      })));
+      if (live) setRunning(found.filter((item) => item.models.length > 0));
+    };
+    look().catch(() => undefined);
+    return () => { live = false; };
+  }, [client]);
+  return running;
 }
 
 /** The Claude and ChatGPT accounts already signed in on this computer, one press each. */
@@ -146,10 +171,10 @@ export function AccountChoices({ onSaved }: { onSaved: (result: SaveResult) => v
 }
 
 /** A service with a key: the service, the key, and a model already picked. The address and name wait under Details. */
-export function KeyServiceForm({ onSaved }: { onSaved: (result: SaveResult) => void }) {
+export function KeyServiceForm({ onSaved, initial = "openrouter" }: { onSaved: (result: SaveResult) => void; initial?: string }) {
   const client = useClient();
   const [providers, setProviders] = useState<Provider[]>([]);
-  const [provider, setProvider] = useState("openrouter");
+  const [provider, setProvider] = useState(initial);
   const [models, setModels] = useState<ProviderModel[]>([]);
   const [model, setModel] = useState("");
   const [key, setKey] = useState("");

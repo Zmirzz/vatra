@@ -28,11 +28,12 @@ beforeEach(() => {
 
 test("the list is grouped in words a person knows, and the chosen one is marked", async () => {
   ui(<ModelPicker value="claude" onSelect={() => undefined} />);
-  await userEvent.click(screen.getByRole("button", { name: "Model: Claude Code" }));
+  await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
   await flush();
   const groups = screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"));
   expect(groups).toEqual(["Claude account", "ChatGPT account", "On this computer", "OpenRouter"]);
-  expect(screen.getByRole("option", { name: /Claude Code/ }).getAttribute("aria-selected")).toBe("true");
+  expect(within(screen.getByRole("group", { name: "Claude account" })).getByRole("option", { name: "Default model" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByRole("option", { name: /Claude Code|codex/i })).toBeNull();
   expect(screen.getByRole("option", { name: "qwen" })).toBeTruthy();
 });
 
@@ -143,6 +144,18 @@ test("a service with a key picks a model and keeps the address under Details", a
   expect(service.calls("agents.save")).toEqual([{ kind: "model", name: "openrouter", provider: "openrouter", baseUrl: undefined, model: "free/two", key: "synthetic-key" }]);
 });
 
+test("vLLM running on this computer is offered and needs no key", async () => {
+  service.results["agents.providers"] = [...providers, { id: "vllm", name: "vLLM", baseUrl: "http://localhost:8000/v1", driver: "openai", modelsUrl: "http://localhost:8000/v1/models", keyUrl: null }];
+  service.results["agents.provider_models"] = [{ id: "Ajax", name: "Ajax", tools: true, free: false, contextLength: null }];
+  service.results["agents.save"] = { restartNeeded: true, runningTurns: 0 };
+  ui(<AddModelDialog onClose={() => undefined} />);
+  await userEvent.click(await screen.findByRole("button", { name: /vLLM is running here/ }));
+  await waitFor(() => expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("Ajax"));
+  await userEvent.click(screen.getByRole("button", { name: "Add model" }));
+  await flush();
+  expect(service.calls("agents.save")).toEqual([{ kind: "model", name: "vllm", provider: "vllm", baseUrl: undefined, model: "Ajax", key: undefined }]);
+});
+
 test("GitHub Copilot signs in with a code, then lists its models and saves the token as the key", async () => {
   service.results["agents.providers"] = [...providers, { id: "copilot", name: "GitHub Copilot", baseUrl: "https://api.githubcopilot.com", driver: "copilot", modelsUrl: null, keyUrl: null }];
   service.results["copilot.start"] = { deviceCode: "dev", userCode: "ABCD-1234", verificationUri: "https://github.com/login/device", interval: 1, expiresIn: 900 };
@@ -237,6 +250,17 @@ test("a provider exposes models and effort without changing agent", async () => 
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Thinking effort" }), "");
   expect(onOptionsChange).toHaveBeenLastCalledWith({ model: "new/model" });
   expect(onSelect).not.toHaveBeenCalled();
+});
+
+test("an account lists only its models, with the one it uses by default marked", async () => {
+  service.results["agents.options"] = { models: [{ id: "default", name: "Default (recommended)", efforts: [] }, { id: "opus", name: "Opus 5.6", efforts: [] }], efforts: [], current_model: null };
+  ui(<ModelPicker value="claude" onSelect={() => undefined} onOptionsChange={() => undefined} />);
+  await userEvent.click(screen.getByRole("button", { name: /Model:/ }));
+  const claude = within(await screen.findByRole("group", { name: "Claude account" }));
+  expect(claude.getAllByRole("option").map((option) => option.textContent)).toEqual(["Default (recommended)", "Opus 5.6"]);
+  expect(claude.getByRole("option", { name: "Default (recommended)" }).getAttribute("aria-selected")).toBe("true");
+  expect(within(screen.getByRole("group", { name: "ChatGPT account" })).queryByRole("option", { name: /codex/i })).toBeNull();
+  expect(screen.getByRole("button", { name: "Model: Default (recommended)" })).toBeTruthy();
 });
 
 test("the portal keeps its search inside the viewport and dismisses outside", async () => {

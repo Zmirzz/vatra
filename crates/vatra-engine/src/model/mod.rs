@@ -37,6 +37,17 @@ pub trait ModelDriver: Send + Sync {
     fn context_window(&self) -> ContextWindow;
 
     fn supports_images(&self) -> bool;
+
+    /// A few tokens of answer to a side question about the turn, without thinking. None where such questions aren't
+    /// asked, which is everywhere but on local models, and when the question fails.
+    async fn quick_answer(&self, _system: &str, _question: &str, _max_tokens: u32) -> Option<String> {
+        None
+    }
+
+    /// Whether the model thinks before it answers and can be told not to.
+    async fn can_skip_thinking(&self) -> bool {
+        false
+    }
 }
 
 impl From<ModelError> for AgentError {

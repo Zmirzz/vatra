@@ -39,6 +39,9 @@ pub struct SuggestionEntry {
     pub tasks: Vec<Task>,
     pub params_b: f64,
     pub note: String,
+    /// Comes first wherever the graphics card can run at least part of it.
+    #[serde(default)]
+    pub preferred: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,8 +73,8 @@ pub fn builtin() -> SuggestionList {
         .expect("bundled suggestions.json is valid")
 }
 
-/// Up to three suggestions for `task`, best fit first. `variants(repo)` gives a repo's variants and
-/// the facts of one of its files; repos it can't give are skipped.
+/// Up to three suggestions for `task`: a preferred one the graphics card can help with, then best fit first.
+/// `variants(repo)` gives a repo's variants and the facts of one of its files; repos it can't give are skipped.
 pub fn suggest(
     task: Task,
     budget: &MemoryBudget,
@@ -79,7 +82,7 @@ pub fn suggest(
     variants: &Lookup,
 ) -> Vec<Suggestion> {
     let ctx = task.target_ctx();
-    let mut found: Vec<Suggestion> = list
+    let mut found: Vec<(bool, Suggestion)> = list
         .entries
         .iter()
         .filter(|entry| entry.tasks.contains(&task))
@@ -87,7 +90,8 @@ pub fn suggest(
             let (repo_variants, facts) = variants(&entry.repo)?;
             let facts = facts.as_ref();
             let (picked, est) = pick_variant(&repo_variants, facts, ctx, budget)?;
-            Some(Suggestion {
+            let leads = entry.preferred && matches!(est.fit, Fit::Gpu | Fit::Split);
+            Some((leads, Suggestion {
                 family: entry.family.clone(),
                 repo: entry.repo.clone(),
                 variant: picked.name.clone(),
@@ -100,11 +104,12 @@ pub fn suggest(
                 estimate: est,
                 alternatives: Vec::new(),
                 note: entry.note.clone(),
-            })
+            }))
         })
         .collect();
 
-    found.sort_by_key(|s| fit_rank(s.estimate.fit));
+    found.sort_by_key(|(leads, s)| (!leads, fit_rank(s.estimate.fit)));
+    let mut found: Vec<Suggestion> = found.into_iter().map(|(_, s)| s).collect();
     found.truncate(SHOWN);
     let alternatives: Vec<(String, String)> = found
         .iter()

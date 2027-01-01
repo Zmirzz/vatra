@@ -7,6 +7,7 @@ type Known = {name: string; maker: string; strength: Strength; sees?: boolean; e
 
 /** The models Vatra suggests, in words for someone who has never picked one. Any other model shows its own name. */
 const KNOWN: Record<string, Known> = {
+  "pewdsiepie/Ajax-9B-GGUF": {name: "Ajax 9B", maker: "PewDiePie", strength: 2, sees: true, en: "Good at searching the web and using tools. It rarely refuses a request.", ro: "Bun la căutat pe internet și la folosit unelte. Refuză rar o cerere."},
   "unsloth/Qwen3-4B-Instruct-2507-GGUF": {name: "Qwen3 4B", maker: "Alibaba", strength: 1, en: "Quick answers, short texts and everyday questions.", ro: "Răspunsuri rapide, texte scurte și întrebări de zi cu zi."},
   "unsloth/Qwen3-8B-GGUF": {name: "Qwen3 8B", maker: "Alibaba", strength: 2, en: "A good balance: writes well and still answers quickly.", ro: "Un bun echilibru: scrie bine și răspunde destul de repede."},
   "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF": {name: "Qwen3 30B", maker: "Alibaba", strength: 3, en: "Handles harder questions and long texts.", ro: "Se descurcă la întrebări grele și texte lungi."},

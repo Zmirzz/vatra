@@ -20,7 +20,11 @@ pub struct Variant {
     pub name: String,
     /// In order; a split model has several parts.
     pub files: Vec<RepoFile>,
+    /// Everything the model needs to run: its files and the adapter.
     pub size: u64,
+    /// A LoRA adapter the repo ships beside its base model, always loaded with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<RepoFile>,
     /// Vision projectors in the same repo, offered with every variant.
     pub mmproj: Vec<RepoFile>,
 }
@@ -49,6 +53,12 @@ pub fn group(files: &[RepoFile]) -> Vec<Variant> {
     let ggufs = files.iter().filter(|file| file.path.to_ascii_lowercase().ends_with(".gguf"));
     let (mmproj, models): (Vec<&RepoFile>, Vec<&RepoFile>) =
         ggufs.partition(|file| file_name(&file.path).to_ascii_lowercase().starts_with("mmproj"));
+    let (adapters, bases): (Vec<&RepoFile>, Vec<&RepoFile>) = models.iter().copied().partition(|file| is_adapter(&file.path));
+    // One adapter next to a base model belongs to it. With several, or none to apply it to, nothing can be assumed.
+    let (adapter, models) = match adapters.as_slice() {
+        [one] if !bases.is_empty() => (Some((*one).clone()), bases),
+        _ => (None, models),
+    };
     let mut groups: BTreeMap<String, Vec<RepoFile>> = BTreeMap::new();
     for file in models {
         groups.entry(variant_name(&file.path)).or_default().push(file.clone());
@@ -58,7 +68,8 @@ pub fn group(files: &[RepoFile]) -> Vec<Variant> {
         .into_iter()
         .map(|(name, mut files)| {
             files.sort_by(|a, b| a.path.cmp(&b.path));
-            Variant { size: files.iter().map(|file| file.size).sum(), name, files, mmproj: mmproj.clone() }
+            let size = files.iter().chain(&adapter).map(|file| file.size).sum();
+            Variant { size, name, files, adapter: adapter.clone(), mmproj: mmproj.clone() }
         })
         .collect();
     variants.sort_by_key(|variant| (quality_rank(&variant.name).unwrap_or(u8::MAX), variant.name.clone()));
@@ -67,6 +78,10 @@ pub fn group(files: &[RepoFile]) -> Vec<Variant> {
 
 fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+fn is_adapter(path: &str) -> bool {
+    file_name(path).to_ascii_lowercase().split(['-', '_', '.']).any(|part| part == "adapter")
 }
 
 /// The quantization in a file name, without the split suffix. Files in a quantization folder use the folder.

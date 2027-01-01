@@ -42,6 +42,9 @@ pub struct FitResult {
 pub struct ModelSettings {
     pub ctx: u32,
     pub mmproj: Option<PathBuf>,
+    /// The LoRA adapter the model is always run with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<PathBuf>,
     #[serde(default)]
     pub fit: Option<FitResult>,
 }
@@ -69,6 +72,11 @@ impl LocalModel {
 
     pub fn path(&self) -> &std::path::Path {
         &self.files[0]
+    }
+
+    /// The first file the model can't run without that isn't on the disk any more.
+    pub fn missing_file(&self) -> Option<&std::path::Path> {
+        std::iter::once(self.path()).chain(self.settings.adapter.as_deref()).find(|file| !file.is_file())
     }
 
     pub fn to_row(&self) -> LocalModelRow {
