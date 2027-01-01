@@ -309,7 +309,7 @@ fn helper_command(command: &str) -> tokio::process::Command {
         use std::os::windows::process::CommandExt;
         // The command goes to cmd as it is, since its quotes are part of the JSON it prints.
         let mut process = std::process::Command::new("cmd");
-        process.raw_arg(format!("/C {command}"));
+        process.raw_arg(format!("/C {command}")).creation_flags(0x0800_0000);
         tokio::process::Command::from(process)
     }
     #[cfg(not(windows))]

@@ -91,6 +91,9 @@ impl Probe for SystemProbe {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        // The service has no console, so without this every program it runs would open a window.
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(_) => return ProbeResult::Missing(format!("{program} was not found")),

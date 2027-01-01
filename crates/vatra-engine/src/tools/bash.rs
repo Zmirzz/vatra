@@ -274,6 +274,9 @@ fn finish_command(mut command: Command, hidden: &[String], cwd: &Path) -> Comman
     if !cwd.as_os_str().is_empty() {
         command.current_dir(cwd);
     }
+    // The service has no console, so without this every program it runs would open a window.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
     // A group of its own, so the tree can be ended on Unix as well.
     #[cfg(unix)]
     command.process_group(0);

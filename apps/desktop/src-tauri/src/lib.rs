@@ -125,6 +125,8 @@ async fn quit_app(app: tauri::AppHandle, profile: tauri::State<'_, DesktopProfil
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
     let status = tokio::time::timeout(std::time::Duration::from_secs(20), command.status())
         .await
         .map_err(|_| "The Vatra service did not stop in time.")?
